@@ -1,5 +1,6 @@
 from app.models.base import Base, TimestampMixin
 from app.models.chat import ChatEvent, ChatMessage
+from app.models.clips import Clip
 from app.models.metrics import ChatMetric
 from app.models.moments import DetectedMoment, MomentScore
 from app.models.twitch import Channel, Stream, TwitchAccount
@@ -17,4 +18,5 @@ __all__ = [
     "ChatMetric",
     "DetectedMoment",
     "MomentScore",
+    "Clip",
 ]

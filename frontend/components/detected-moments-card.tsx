@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useCreateClip } from "@/hooks/use-clips";
 import { useDetectMoments, useChannelMoments } from "@/hooks/use-moments";
 import { useChannels } from "@/hooks/use-twitch";
 import type { DetectedMoment } from "@/types/moments";
@@ -37,7 +38,17 @@ function getCategoryIcon(cat: string) {
   }
 }
 
-function MomentCardItem({ moment }: { moment: DetectedMoment }) {
+function MomentCardItem({
+  moment,
+  channelId,
+  onGenerateClip,
+  isGeneratingClip,
+}: {
+  moment: DetectedMoment;
+  channelId: string;
+  onGenerateClip: (momentId: string, channelId: string) => void;
+  isGeneratingClip: boolean;
+}) {
   const peakTime = new Date(moment.peak_time).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
@@ -113,6 +124,19 @@ function MomentCardItem({ moment }: { moment: DetectedMoment }) {
           </div>
         </div>
       )}
+
+      <div className="pt-1 flex justify-end">
+        <Button
+          size="sm"
+          variant="outline"
+          className="text-xs h-7 gap-1"
+          disabled={isGeneratingClip}
+          onClick={() => onGenerateClip(moment.id, channelId)}
+        >
+          <span>✂️</span>
+          <span>{isGeneratingClip ? "Generando..." : "Crear Clip"}</span>
+        </Button>
+      </div>
     </div>
   );
 }
@@ -126,10 +150,15 @@ export function DetectedMomentsCard() {
 
   const { data: moments, isPending: loadingMoments } = useChannelMoments(activeChannelId);
   const detectMutation = useDetectMoments();
+  const createClipMutation = useCreateClip();
 
   const handleDetect = () => {
     if (!activeChannelId) return;
     detectMutation.mutate({ channelId: activeChannelId, minutesBack: 60 });
+  };
+
+  const handleGenerateClip = (momentId: string, channelId: string) => {
+    createClipMutation.mutate({ momentId, channelId });
   };
 
   return (
@@ -192,7 +221,16 @@ export function DetectedMomentsCard() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
             {moments.map((moment) => (
-              <MomentCardItem key={moment.id} moment={moment} />
+              <MomentCardItem
+                key={moment.id}
+                moment={moment}
+                channelId={activeChannelId ?? ""}
+                onGenerateClip={handleGenerateClip}
+                isGeneratingClip={
+                  createClipMutation.isPending &&
+                  createClipMutation.variables?.momentId === moment.id
+                }
+              />
             ))}
           </div>
         )}

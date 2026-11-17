@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { ChatMonitorCard } from "@/components/chat-monitor-card";
+import { ClipsLibraryCard } from "@/components/clips-library-card";
 import { DetectedMomentsCard } from "@/components/detected-moments-card";
 import { HealthStatusCard } from "@/components/health-status-card";
 import { MetricsChartCard } from "@/components/metrics-chart-card";
@@ -40,13 +41,13 @@ export default function Home() {
       <main className="flex flex-col items-center max-w-6xl w-full gap-8">
         <div className="space-y-3 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300">
-            Fase 5 · Viral Moment Score (VMS) & Detección de Momentos
+            Fase 6 · Sincronización Temporal, VMS & Generación de Clips
           </div>
           <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl text-zinc-900 dark:text-zinc-50">
             Twitch Clips AI
           </h1>
           <p className="text-zinc-600 dark:text-zinc-400 text-base sm:text-lg max-w-2xl mx-auto">
-            Plataforma inteligente de detección y generación automática de clips mediante análisis de frecuencia, emociones y algoritmo Viral Moment Score en tiempo real.
+            Plataforma inteligente de detección y generación automática de clips mediante análisis de frecuencia, emociones, algoritmo VMS y sincronización temporal de vídeo.
           </p>
         </div>
 
@@ -62,6 +63,7 @@ export default function Home() {
           </div>
 
           <div className="lg:col-span-2 flex flex-col gap-6">
+            <ClipsLibraryCard />
             <DetectedMomentsCard />
             <MetricsChartCard />
             <ChatMonitorCard />
@@ -69,7 +71,7 @@ export default function Home() {
         </div>
 
         <footer className="text-xs text-zinc-500 dark:text-zinc-500 pt-6 text-center">
-          Fase 5 Completada · Detección VMS en Tiempo Real · Listo para Fase 6: Sincronización y Clips.
+          Fase 6 Completada · Sincronización Temporal y Clips Generados · Listo para Fase 7: Dashboard y Visualización Completa.
         </footer>
       </main>
     </div>

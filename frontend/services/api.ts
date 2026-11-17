@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatStatus } from "@/types/chat";
+import type { Clip } from "@/types/clips";
 import type { HealthResponse } from "@/types/health";
 import type { ChatMetric } from "@/types/metrics";
 import type { DetectedMoment } from "@/types/moments";
@@ -133,5 +134,52 @@ export function getMomentDetail(momentId: string): Promise<DetectedMoment> {
 export function detectMoments(channelId: string, minutesBack: number = 60): Promise<DetectedMoment[]> {
   return apiFetch<DetectedMoment[]>(`/api/v1/channels/${channelId}/moments/detect?minutes_back=${minutesBack}`, {
     method: "POST",
+  });
+}
+
+export function getChannelClips(channelId: string, limit: number = 50): Promise<Clip[]> {
+  return apiFetch<Clip[]>(`/api/v1/channels/${channelId}/clips?limit=${limit}`, {
+    cache: "no-store",
+  });
+}
+
+export function getClipDetail(clipId: string): Promise<Clip> {
+  return apiFetch<Clip>(`/api/v1/clips/${clipId}`, {
+    cache: "no-store",
+  });
+}
+
+export function createClipFromMoment(
+  momentId: string,
+  options?: { customTitle?: string; leadSeconds?: number; tailSeconds?: number }
+): Promise<Clip> {
+  return apiFetch<Clip>(`/api/v1/moments/${momentId}/create-clip`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      custom_title: options?.customTitle,
+      lead_seconds: options?.leadSeconds ?? 15,
+      tail_seconds: options?.tailSeconds ?? 20,
+    }),
+  });
+}
+
+export function autoGenerateClips(
+  channelId: string,
+  options?: { minVmsScore?: number; limit?: number }
+): Promise<Clip[]> {
+  return apiFetch<Clip[]>(`/api/v1/channels/${channelId}/auto-generate-clips`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      min_vms_score: options?.minVmsScore ?? 70.0,
+      limit: options?.limit ?? 10,
+    }),
+  });
+}
+
+export function deleteClip(clipId: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/clips/${clipId}`, {
+    method: "DELETE",
   });
 }
