@@ -32,6 +32,9 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+get_db = get_session
+
+
 async def check_database() -> None:
     """Raise an exception if the database is not reachable."""
     async with get_engine().connect() as conn:

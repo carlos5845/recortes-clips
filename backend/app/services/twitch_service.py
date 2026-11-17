@@ -1,0 +1,179 @@
+import urllib.parse
+from typing import Any
+
+import httpx
+
+from app.core.config import get_settings
+from app.core.logging import get_logger
+from app.core.security import generate_oauth_state
+
+logger = get_logger(__name__)
+
+TWITCH_AUTH_BASE = "https://id.twitch.tv/oauth2"
+TWITCH_HELIX_BASE = "https://api.twitch.tv/helix"
+
+
+class TwitchAPIError(Exception):
+    """Raised when a call to the Twitch API fails."""
+
+    def __init__(self, message: str, status_code: int | None = None, response_body: Any = None):
+        super().__init__(message)
+        self.status_code = status_code
+        self.response_body = response_body
+
+
+class TwitchAuthError(TwitchAPIError):
+    """Raised when authentication or token operations with Twitch fail."""
+
+
+class TwitchService:
+    def __init__(self, http_client: httpx.AsyncClient | None = None) -> None:
+        self.settings = get_settings()
+        self._client = http_client
+
+    async def _get_client(self) -> httpx.AsyncClient:
+        if self._client is not None:
+            return self._client
+        return httpx.AsyncClient(timeout=10.0)
+
+    def get_authorization_url(self, state: str | None = None) -> tuple[str, str]:
+        """Generate Twitch OAuth authorization URL and CSRF state."""
+        state = state or generate_oauth_state()
+        params = {
+            "client_id": self.settings.twitch_client_id,
+            "redirect_uri": self.settings.twitch_redirect_uri,
+            "response_type": "code",
+            "scope": self.settings.twitch_scopes,
+            "state": state,
+            "force_verify": "true",
+        }
+        url = f"{TWITCH_AUTH_BASE}/authorize?{urllib.parse.urlencode(params)}"
+        return url, state
+
+    async def exchange_code(self, code: str) -> dict[str, Any]:
+        """Exchange an authorization code for access and refresh tokens."""
+        client = await self._get_client()
+        data = {
+            "client_id": self.settings.twitch_client_id,
+            "client_secret": self.settings.twitch_client_secret.get_secret_value(),
+            "code": code,
+            "grant_type": "authorization_code",
+            "redirect_uri": self.settings.twitch_redirect_uri,
+        }
+        try:
+            res = await client.post(f"{TWITCH_AUTH_BASE}/token", data=data)
+        except Exception as exc:
+            raise TwitchAuthError(f"Network error exchanging code: {exc}") from exc
+
+        if res.status_code != 200:
+            logger.error("twitch_token_exchange_failed", status=res.status_code, text=res.text)
+            raise TwitchAuthError("Failed to exchange code for tokens", res.status_code, res.text)
+
+        return res.json()  # type: ignore[no-any-return]
+
+    async def refresh_access_token(self, refresh_token: str) -> dict[str, Any]:
+        """Refresh an expired access token."""
+        client = await self._get_client()
+        data = {
+            "client_id": self.settings.twitch_client_id,
+            "client_secret": self.settings.twitch_client_secret.get_secret_value(),
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+        }
+        try:
+            res = await client.post(f"{TWITCH_AUTH_BASE}/token", data=data)
+        except Exception as exc:
+            raise TwitchAuthError(f"Network error refreshing token: {exc}") from exc
+
+        if res.status_code != 200:
+            logger.error("twitch_token_refresh_failed", status=res.status_code, text=res.text)
+            raise TwitchAuthError("Failed to refresh Twitch token", res.status_code, res.text)
+
+        return res.json()  # type: ignore[no-any-return]
+
+    async def revoke_token(self, token: str) -> bool:
+        """Revoke an active access or refresh token."""
+        client = await self._get_client()
+        data = {
+            "client_id": self.settings.twitch_client_id,
+            "token": token,
+        }
+        try:
+            res = await client.post(f"{TWITCH_AUTH_BASE}/revoke", data=data)
+            return res.status_code == 200
+        except Exception as exc:
+            logger.warning("twitch_revoke_token_failed", error=str(exc))
+            return False
+
+    async def get_user_info(self, access_token: str) -> dict[str, Any]:
+        """Fetch the authenticated Twitch user profile."""
+        client = await self._get_client()
+        headers = {
+            "Client-Id": self.settings.twitch_client_id,
+            "Authorization": f"Bearer {access_token}",
+        }
+        try:
+            res = await client.get(f"{TWITCH_HELIX_BASE}/users", headers=headers)
+        except Exception as exc:
+            raise TwitchAPIError(f"Network error fetching user info: {exc}") from exc
+
+        if res.status_code != 200:
+            logger.error("twitch_get_user_failed", status=res.status_code, text=res.text)
+            raise TwitchAPIError("Failed to get user info from Twitch", res.status_code, res.text)
+
+        data = res.json().get("data", [])
+        if not data:
+            raise TwitchAPIError("Twitch returned empty user list", 404)
+        return data[0]  # type: ignore[no-any-return]
+
+    async def get_channel_info(
+        self, broadcaster_id: str, access_token: str
+    ) -> dict[str, Any] | None:
+        """Fetch channel details (title, current category/game) from Twitch Helix."""
+        client = await self._get_client()
+        headers = {
+            "Client-Id": self.settings.twitch_client_id,
+            "Authorization": f"Bearer {access_token}",
+        }
+        try:
+            res = await client.get(
+                f"{TWITCH_HELIX_BASE}/channels",
+                headers=headers,
+                params={"broadcaster_id": broadcaster_id},
+            )
+        except Exception as exc:
+            raise TwitchAPIError(f"Network error fetching channel info: {exc}") from exc
+
+        if res.status_code != 200:
+            logger.error("twitch_get_channel_failed", status=res.status_code, text=res.text)
+            raise TwitchAPIError(
+                "Failed to get channel info from Twitch", res.status_code, res.text
+            )
+
+        data = res.json().get("data", [])
+        return data[0] if data else None
+
+    async def get_stream_info(
+        self, broadcaster_id: str, access_token: str
+    ) -> dict[str, Any] | None:
+        """Fetch live stream status. Returns None if the channel is currently offline."""
+        client = await self._get_client()
+        headers = {
+            "Client-Id": self.settings.twitch_client_id,
+            "Authorization": f"Bearer {access_token}",
+        }
+        try:
+            res = await client.get(
+                f"{TWITCH_HELIX_BASE}/streams",
+                headers=headers,
+                params={"user_id": broadcaster_id},
+            )
+        except Exception as exc:
+            raise TwitchAPIError(f"Network error fetching stream info: {exc}") from exc
+
+        if res.status_code != 200:
+            logger.error("twitch_get_stream_failed", status=res.status_code, text=res.text)
+            raise TwitchAPIError("Failed to get stream info from Twitch", res.status_code, res.text)
+
+        data = res.json().get("data", [])
+        return data[0] if data else None
