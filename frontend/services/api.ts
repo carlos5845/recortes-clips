@@ -1,5 +1,6 @@
 import type { ChatMessage, ChatStatus } from "@/types/chat";
 import type { HealthResponse } from "@/types/health";
+import type { ChatMetric } from "@/types/metrics";
 import type { Channel, Stream, TwitchAccount } from "@/types/twitch";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -89,5 +90,29 @@ export function simulateChat(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ scenario, count }),
+  });
+}
+
+export function getChannelMetrics(channelId: string, limit: number = 60): Promise<ChatMetric[]> {
+  return apiFetch<ChatMetric[]>(`/api/v1/channels/${channelId}/metrics?limit=${limit}`, {
+    cache: "no-store",
+  });
+}
+
+export function getChannelAnomalies(channelId: string, limit: number = 20): Promise<ChatMetric[]> {
+  return apiFetch<ChatMetric[]>(`/api/v1/channels/${channelId}/anomalies?limit=${limit}`, {
+    cache: "no-store",
+  });
+}
+
+export function computeMetrics(
+  channelId: string,
+  minutesBack: number = 5,
+  windowSizeSeconds: number = 10
+): Promise<ChatMetric[]> {
+  return apiFetch<ChatMetric[]>(`/api/v1/channels/${channelId}/metrics/compute`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ minutes_back: minutesBack, window_size_seconds: windowSizeSeconds }),
   });
 }
