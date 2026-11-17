@@ -13,6 +13,7 @@ from app.core.security import decrypt_token, encrypt_token
 from app.models.twitch import Channel, Stream, TwitchAccount
 from app.models.user import User
 from app.schemas.twitch import (
+    AddChannelRequest,
     ChannelResponse,
     ChannelUpdateMonitor,
     StreamResponse,
@@ -211,6 +212,143 @@ async def list_channels(
     res = await db.execute(stmt)
     channels = res.scalars().all()
     return [ChannelResponse.model_validate(chan) for chan in channels]
+
+
+@router.post("/channels", response_model=ChannelResponse, status_code=status.HTTP_201_CREATED)
+async def add_channel(
+    payload: AddChannelRequest,
+    db: AsyncSession = Depends(get_db),
+    service: TwitchService = Depends(get_twitch_service),
+) -> ChannelResponse:
+    """Add any public Twitch channel to monitor by username or URL."""
+    clean_login = service.clean_channel_login(payload.broadcaster_login)
+    if not clean_login:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nombre de usuario o URL de canal inválido",
+        )
+
+    # Get active connected account for tokens
+    acc_stmt = select(TwitchAccount).order_by(TwitchAccount.created_at.desc()).limit(1)
+    acc_res = await db.execute(acc_stmt)
+    account = acc_res.scalar_one_or_none()
+    if not account:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Se requiere cuenta conectada para consultar la API de Twitch",
+        )
+
+    access_token = decrypt_token(account.access_token_enc)
+
+    try:
+        user_data = await service.get_user_by_login(clean_login, access_token)
+    except TwitchAPIError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    if not user_data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No se encontró el canal '{clean_login}' en Twitch",
+        )
+
+    twitch_user_id = user_data["id"]
+    display_name = user_data["display_name"]
+    broadcaster_login = user_data["login"]
+
+    # Fetch channel metadata
+    channel_data = await service.get_channel_info(twitch_user_id, access_token)
+
+    # Upsert Channel
+    chan_stmt = select(Channel).where(Channel.twitch_channel_id == twitch_user_id)
+    chan_res = await db.execute(chan_stmt)
+    channel = chan_res.scalar_one_or_none()
+
+    if channel:
+        channel.twitch_account_id = account.id
+        channel.broadcaster_login = broadcaster_login
+        channel.broadcaster_name = display_name
+        channel.is_monitored = True
+        if channel_data:
+            channel.title = channel_data.get("title")
+            channel.game_id = channel_data.get("game_id")
+            channel.game_name = channel_data.get("game_name")
+            channel.broadcaster_language = channel_data.get("broadcaster_language")
+    else:
+        channel = Channel(
+            twitch_account_id=account.id,
+            twitch_channel_id=twitch_user_id,
+            broadcaster_login=broadcaster_login,
+            broadcaster_name=display_name,
+            broadcaster_language=channel_data.get("broadcaster_language") if channel_data else None,
+            game_id=channel_data.get("game_id") if channel_data else None,
+            game_name=channel_data.get("game_name") if channel_data else None,
+            title=channel_data.get("title") if channel_data else None,
+            is_monitored=True,
+        )
+        db.add(channel)
+
+    await db.flush()
+
+    # Check if stream is live right now
+    try:
+        stream_data = await service.get_stream_info(twitch_user_id, access_token)
+        if stream_data:
+            twitch_stream_id = stream_data["id"]
+            started_at = datetime.fromisoformat(stream_data["started_at"].replace("Z", "+00:00"))
+            st_stmt = select(Stream).where(Stream.twitch_stream_id == twitch_stream_id)
+            st_res = await db.execute(st_stmt)
+            stream = st_res.scalar_one_or_none()
+            if stream:
+                stream.title = stream_data.get("title", stream.title)
+                stream.viewer_count = stream_data.get("viewer_count", stream.viewer_count)
+                stream.game_id = stream_data.get("game_id", stream.game_id)
+                stream.game_name = stream_data.get("game_name", stream.game_name)
+                stream.is_live = True
+            else:
+                stream = Stream(
+                    channel_id=channel.id,
+                    twitch_stream_id=twitch_stream_id,
+                    title=stream_data.get("title", "Live Stream"),
+                    game_id=stream_data.get("game_id"),
+                    game_name=stream_data.get("game_name"),
+                    type=stream_data.get("type", "live"),
+                    viewer_count=stream_data.get("viewer_count", 0),
+                    started_at=started_at,
+                    is_live=True,
+                )
+                db.add(stream)
+    except Exception as exc:
+        logger.warning("stream_check_on_channel_add_failed", error=str(exc))
+
+    await db.commit()
+    await db.refresh(channel)
+
+    from app.collectors.manager import get_ingestion_manager
+
+    await get_ingestion_manager().refresh_channel_cache(db=db)
+    logger.info("channel_added_for_monitoring", login=broadcaster_login, id=twitch_user_id)
+    return ChannelResponse.model_validate(channel)
+
+
+@router.delete("/channels/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_channel(
+    channel_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a monitored channel."""
+    stmt = select(Channel).where(Channel.id == channel_id)
+    res = await db.execute(stmt)
+    channel = res.scalar_one_or_none()
+    if not channel:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+
+    await db.delete(channel)
+    await db.commit()
+
+    from app.collectors.manager import get_ingestion_manager
+
+    await get_ingestion_manager().refresh_channel_cache(db=db)
+    logger.info("channel_deleted", channel_id=str(channel_id))
 
 
 @router.patch("/channels/{channel_id}/monitor", response_model=ChannelResponse)

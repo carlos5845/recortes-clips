@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.collectors.eventsub import EventSubClient, ParsedChatMessage
+from app.collectors.irc import TwitchIRCClient
 from app.core.db import get_sessionmaker
 from app.core.logging import get_logger
 from app.core.security import decrypt_token
@@ -27,7 +28,11 @@ class ChatIngestionManager:
             on_message=self.handle_message,
             on_session_welcome=self.handle_session_welcome,
         )
+        self.irc_client = TwitchIRCClient(
+            on_message=self.handle_message,
+        )
         self._task: asyncio.Task[None] | None = None
+        self._irc_task: asyncio.Task[None] | None = None
         self._flush_task: asyncio.Task[None] | None = None
         self._buffer: list[ChatMessage] = []
         self._buffer_lock = asyncio.Lock()
@@ -35,6 +40,7 @@ class ChatIngestionManager:
         # Cache broadcaster_user_id -> (channel_id, stream_id)
         self._channel_cache: dict[str, tuple[uuid.UUID, uuid.UUID | None]] = {}
         self._recent_timestamps: deque[datetime] = deque(maxlen=1000)
+        self._seen_message_ids: deque[str] = deque(maxlen=2000)
 
         self.total_messages_received = 0
         self.total_messages_persisted = 0
@@ -50,6 +56,7 @@ class ChatIngestionManager:
         self.status = "running"
         await self.refresh_channel_cache()
         self._task = asyncio.create_task(self.client.start(), name="eventsub_listener")
+        self._irc_task = asyncio.create_task(self.irc_client.start(), name="irc_listener")
         self._flush_task = asyncio.create_task(self._periodic_flush(), name="eventsub_flusher")
         logger.info("ingestion_manager_started")
 
@@ -57,8 +64,11 @@ class ChatIngestionManager:
         """Stop listener and flush remaining messages."""
         self.status = "stopped"
         self.client.stop()
+        self.irc_client.stop()
         if self._task:
             self._task.cancel()
+        if self._irc_task:
+            self._irc_task.cancel()
         if self._flush_task:
             self._flush_task.cancel()
         await self.flush_buffer()
@@ -69,7 +79,9 @@ class ChatIngestionManager:
         res = await db.execute(stmt)
         channels = res.scalars().all()
 
+        monitored_logins: list[str] = []
         for chan in channels:
+            monitored_logins.append(chan.broadcaster_login)
             stream_stmt = (
                 select(Stream.id)
                 .where(Stream.channel_id == chan.id, Stream.is_live.is_(True))
@@ -79,6 +91,8 @@ class ChatIngestionManager:
             stream_res = await db.execute(stream_stmt)
             stream_id = stream_res.scalar_one_or_none()
             self._channel_cache[chan.twitch_channel_id] = (chan.id, stream_id)
+
+        self.irc_client.update_channels(monitored_logins)
 
     async def refresh_channel_cache(self, db: AsyncSession | None = None) -> None:
         """Cache active monitored channels and live stream IDs from the database."""
@@ -123,6 +137,11 @@ class ChatIngestionManager:
 
     async def handle_message(self, parsed: ParsedChatMessage) -> None:
         """Queue parsed message in memory buffer for batch writing."""
+        # Deduplicate identical message ids from IRC and EventSub
+        if parsed.twitch_message_id in self._seen_message_ids:
+            return
+        self._seen_message_ids.append(parsed.twitch_message_id)
+
         now = datetime.now(UTC)
         self.total_messages_received += 1
         self.last_message_at = now
@@ -194,9 +213,19 @@ class ChatIngestionManager:
         recent_count = sum(1 for ts in self._recent_timestamps if ts >= cutoff)
         mps = round(recent_count / 60.0, 2)
 
-        conn_at = self.client.connected_at.isoformat() if self.client.connected_at else None
+        if self.client.connected_at:
+            conn_at = self.client.connected_at.isoformat()
+        elif self.irc_client.connected_at:
+            conn_at = self.irc_client.connected_at.isoformat()
+        else:
+            conn_at = None
+        active_status = (
+            "connected"
+            if (self.client.status == "connected" or self.irc_client.status == "connected")
+            else (self.client.status if self.status == "running" else self.status)
+        )
         return {
-            "status": self.client.status if self.status == "running" else self.status,
+            "status": active_status,
             "connected_at": conn_at,
             "monitored_channels": len(self._channel_cache),
             "total_messages_received": self.total_messages_received,

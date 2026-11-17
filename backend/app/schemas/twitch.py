@@ -41,6 +41,10 @@ class ChannelUpdateMonitor(BaseModel):
     is_monitored: bool
 
 
+class AddChannelRequest(BaseModel):
+    broadcaster_login: str
+
+
 class StreamResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

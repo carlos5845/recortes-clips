@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  addChannel,
+  deleteChannel,
   disconnectTwitchAccount,
   getChannels,
   getChannelStream,
@@ -53,6 +55,28 @@ export function useToggleMonitor() {
       toggleChannelMonitor(channelId, isMonitored),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["channels"] });
+    },
+  });
+}
+
+export function useAddChannel() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (broadcasterLogin: string) => addChannel(broadcasterLogin),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["channels"] });
+      queryClient.invalidateQueries({ queryKey: ["chat-status"] });
+    },
+  });
+}
+
+export function useDeleteChannel() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (channelId: string) => deleteChannel(channelId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["channels"] });
+      queryClient.invalidateQueries({ queryKey: ["chat-status"] });
     },
   });
 }

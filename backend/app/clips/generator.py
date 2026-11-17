@@ -9,9 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clips.synchronizer import TemporalSynchronizer
+from app.core.config import get_settings
+from app.core.security import decrypt_token
 from app.models.clips import Clip
 from app.models.moments import DetectedMoment
-from app.models.twitch import Channel, Stream
+from app.models.twitch import Channel, Stream, TwitchAccount
 
 logger = logging.getLogger(__name__)
 
@@ -83,13 +85,31 @@ class ClipGenerator:
         title = custom_title or self.generate_clip_title(moment, channel.broadcaster_name)
         vms_val = moment.score.vms_score if moment.score else None
 
+        # Fetch user token from account if not provided
+        resolved_token = user_token
+        if not resolved_token and channel.twitch_account_id:
+            acc_res = await db.execute(
+                select(TwitchAccount).where(TwitchAccount.id == channel.twitch_account_id)
+            )
+            acc = acc_res.scalar_one_or_none()
+            if not acc:
+                latest_acc_res = await db.execute(
+                    select(TwitchAccount).order_by(TwitchAccount.created_at.desc()).limit(1)
+                )
+                acc = latest_acc_res.scalar_one_or_none()
+            if acc:
+                try:
+                    resolved_token = decrypt_token(acc.access_token_enc)
+                except Exception:
+                    resolved_token = None
+
         # 3. Call Twitch Helix API or generate clip record
         clip_data: dict[str, Any] = {}
-        if user_token and channel.twitch_channel_id:
+        if resolved_token and channel.twitch_channel_id:
             try:
                 clip_data = await self._call_twitch_helix_create_clip(
                     broadcaster_id=channel.twitch_channel_id,
-                    user_token=user_token,
+                    user_token=resolved_token,
                 )
             except Exception as exc:
                 logger.warning(
@@ -137,11 +157,12 @@ class ClipGenerator:
         self, broadcaster_id: str, user_token: str
     ) -> dict[str, Any]:
         """Calls Helix POST /clips to trigger a clip."""
+        settings = get_settings()
         url = f"https://api.twitch.tv/helix/clips?broadcaster_id={broadcaster_id}&has_delay=false"
         async with httpx.AsyncClient(timeout=10.0) as client:
             headers = {
                 "Authorization": f"Bearer {user_token}",
-                "Client-Id": broadcaster_id,  # Or client id from config
+                "Client-Id": settings.twitch_client_id,
             }
             res = await client.post(url, headers=headers)
             if res.status_code in (200, 202):

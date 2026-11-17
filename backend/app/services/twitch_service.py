@@ -178,6 +178,41 @@ class TwitchService:
         data = res.json().get("data", [])
         return data[0] if data else None
 
+    @staticmethod
+    def clean_channel_login(raw: str) -> str:
+        """Extract clean Twitch username from raw input (supports plain login or full URL)."""
+        clean = raw.strip()
+        if "twitch.tv/" in clean:
+            clean = clean.split("twitch.tv/")[-1].split("?")[0].split("/")[0]
+        return clean.strip("@/ ").lower()
+
+    async def get_user_by_login(
+        self, login: str, access_token: str
+    ) -> dict[str, Any] | None:
+        """Fetch Twitch user profile by username / login."""
+        client = await self._get_client()
+        headers = {
+            "Client-Id": self.settings.twitch_client_id,
+            "Authorization": f"Bearer {access_token}",
+        }
+        try:
+            res = await client.get(
+                f"{TWITCH_HELIX_BASE}/users",
+                headers=headers,
+                params={"login": login},
+            )
+        except Exception as exc:
+            raise TwitchAPIError(f"Network error fetching user by login: {exc}") from exc
+
+        if res.status_code != 200:
+            logger.error("twitch_get_user_by_login_failed", status=res.status_code, text=res.text)
+            raise TwitchAPIError(
+                "Failed to get user by login from Twitch", res.status_code, res.text
+            )
+
+        data = res.json().get("data", [])
+        return data[0] if data else None
+
     async def create_chat_eventsub_subscription(
         self,
         session_id: str,
@@ -197,7 +232,7 @@ class TwitchService:
             "version": "1",
             "condition": {
                 "broadcaster_user_id": broadcaster_user_id,
-                "user_user_id": user_user_id,
+                "user_id": user_user_id,
             },
             "transport": {
                 "method": "websocket",
@@ -220,3 +255,30 @@ class TwitchService:
             )
 
         return res.json()  # type: ignore[no-any-return]
+
+    async def create_stream_clip(
+        self, broadcaster_id: str, access_token: str
+    ) -> dict[str, Any]:
+        """Create a live clip on Twitch using Helix Clips API."""
+        client = await self._get_client()
+        headers = {
+            "Client-Id": self.settings.twitch_client_id,
+            "Authorization": f"Bearer {access_token}",
+        }
+        try:
+            res = await client.post(
+                f"{TWITCH_HELIX_BASE}/clips",
+                headers=headers,
+                params={"broadcaster_id": broadcaster_id},
+            )
+        except Exception as exc:
+            raise TwitchAPIError(f"Network error creating clip: {exc}") from exc
+
+        if res.status_code not in (200, 202):
+            logger.error("twitch_create_clip_failed", status=res.status_code, text=res.text)
+            raise TwitchAPIError("Failed to create clip on Twitch", res.status_code, res.text)
+
+        data = res.json().get("data", [])
+        if not data:
+            raise TwitchAPIError("Twitch returned empty clip data", 500)
+        return data[0]  # type: ignore[no-any-return]

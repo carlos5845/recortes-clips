@@ -111,3 +111,64 @@ async def test_twitch_callback_flow(client: AsyncClient) -> None:
     assert empty_accs.json() == []
 
     app.dependency_overrides.pop(get_twitch_service, None)
+
+
+async def test_add_and_delete_external_channel(client: AsyncClient) -> None:
+    mock_service = AsyncMock(spec=TwitchService)
+    mock_service.clean_channel_login.side_effect = lambda raw: raw.lower().strip()
+    mock_service.exchange_code.return_value = {
+        "access_token": "token_owner",
+        "refresh_token": "token_refresh",
+        "expires_in": 3600,
+        "scope": ["user:read:chat", "clips:edit"],
+    }
+    mock_service.get_user_info.return_value = {
+        "id": "owner_123",
+        "login": "carlos_david2000",
+        "display_name": "CarlosDavid",
+        "email": "carlos@example.com",
+    }
+    mock_service.get_channel_info.return_value = {
+        "broadcaster_id": "999888",
+        "broadcaster_login": "rubius",
+        "broadcaster_name": "Rubius",
+        "title": "GTA V Roleplay",
+        "game_name": "Grand Theft Auto V",
+        "broadcaster_language": "es",
+    }
+    mock_service.get_user_by_login.return_value = {
+        "id": "999888",
+        "login": "rubius",
+        "display_name": "Rubius",
+    }
+    mock_service.get_stream_info.return_value = {
+        "id": "stream_rubius_1",
+        "title": "GTA V Roleplay",
+        "game_name": "Grand Theft Auto V",
+        "type": "live",
+        "viewer_count": 48000,
+        "started_at": "2026-11-17T15:00:00Z",
+    }
+
+    app.dependency_overrides[get_twitch_service] = lambda: mock_service
+
+    # First connect an account
+    await client.get("/api/v1/auth/twitch/callback?code=mock_code")
+
+    # Add external channel 'rubius'
+    add_res = await client.post("/api/v1/channels", json={"broadcaster_login": "rubius"})
+    assert add_res.status_code == 201
+    added_channel = add_res.json()
+    assert added_channel["broadcaster_login"] == "rubius"
+    assert added_channel["is_monitored"] is True
+    channel_id = added_channel["id"]
+
+    # Delete external channel
+    del_res = await client.delete(f"/api/v1/channels/{channel_id}")
+    assert del_res.status_code == 204
+
+    # Verify channels list no longer contains rubius
+    list_res = await client.get("/api/v1/channels")
+    assert not any(c["id"] == channel_id for c in list_res.json())
+
+    app.dependency_overrides.pop(get_twitch_service, None)

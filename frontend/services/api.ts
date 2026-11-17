@@ -55,6 +55,20 @@ export function getChannels(): Promise<Channel[]> {
   return apiFetch<Channel[]>("/api/v1/channels", { cache: "no-store" });
 }
 
+export function addChannel(broadcasterLogin: string): Promise<Channel> {
+  return apiFetch<Channel>("/api/v1/channels", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ broadcaster_login: broadcasterLogin }),
+  });
+}
+
+export function deleteChannel(channelId: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/channels/${channelId}`, {
+    method: "DELETE",
+  });
+}
+
 export function toggleChannelMonitor(channelId: string, isMonitored: boolean): Promise<Channel> {
   return apiFetch<Channel>(`/api/v1/channels/${channelId}/monitor`, {
     method: "PATCH",
