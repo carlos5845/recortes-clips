@@ -3,6 +3,7 @@ from app.models.chat import ChatEvent, ChatMessage
 from app.models.clips import Clip
 from app.models.metrics import ChatMetric
 from app.models.moments import DetectedMoment, MomentScore
+from app.models.settings import SystemSetting
 from app.models.twitch import Channel, Stream, TwitchAccount
 from app.models.user import User
 
@@ -19,4 +20,5 @@ __all__ = [
     "DetectedMoment",
     "MomentScore",
     "Clip",
+    "SystemSetting",
 ]

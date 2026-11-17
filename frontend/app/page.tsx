@@ -5,9 +5,11 @@ import { useSearchParams } from "next/navigation";
 
 import { ChatMonitorCard } from "@/components/chat-monitor-card";
 import { ClipsLibraryCard } from "@/components/clips-library-card";
+import { DashboardKpisCard } from "@/components/dashboard-kpis-card";
 import { DetectedMomentsCard } from "@/components/detected-moments-card";
 import { HealthStatusCard } from "@/components/health-status-card";
 import { MetricsChartCard } from "@/components/metrics-chart-card";
+import { SystemSettingsCard } from "@/components/system-settings-card";
 import { TwitchConnectCard } from "@/components/twitch-connect-card";
 
 function OAuthFeedbackBanner() {
@@ -41,7 +43,7 @@ export default function Home() {
       <main className="flex flex-col items-center max-w-6xl w-full gap-8">
         <div className="space-y-3 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300">
-            Fase 6 · Sincronización Temporal, VMS & Generación de Clips
+            Fase 7 · Dashboard Integral & Visualización de Resultados
           </div>
           <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl text-zinc-900 dark:text-zinc-50">
             Twitch Clips AI
@@ -54,6 +56,9 @@ export default function Home() {
         <Suspense fallback={null}>
           <OAuthFeedbackBanner />
         </Suspense>
+
+        {/* Global Platform KPIs */}
+        <DashboardKpisCard />
 
         {/* Dashboard Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 w-full items-start">
@@ -70,8 +75,11 @@ export default function Home() {
           </div>
         </div>
 
+        {/* System Settings & Thresholds */}
+        <SystemSettingsCard />
+
         <footer className="text-xs text-zinc-500 dark:text-zinc-500 pt-6 text-center">
-          Fase 6 Completada · Sincronización Temporal y Clips Generados · Listo para Fase 7: Dashboard y Visualización Completa.
+          Fase 7 Completada · Dashboard & Control de Ajustes Operativos · Listo para Fase 8: Pruebas, Validación y Optimización.
         </footer>
       </main>
     </div>

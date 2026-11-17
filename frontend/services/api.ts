@@ -1,5 +1,6 @@
 import type { ChatMessage, ChatStatus } from "@/types/chat";
 import type { Clip } from "@/types/clips";
+import type { DashboardSummary, SystemSettings } from "@/types/dashboard";
 import type { HealthResponse } from "@/types/health";
 import type { ChatMetric } from "@/types/metrics";
 import type { DetectedMoment } from "@/types/moments";
@@ -181,5 +182,25 @@ export function autoGenerateClips(
 export function deleteClip(clipId: string): Promise<void> {
   return apiFetch<void>(`/api/v1/clips/${clipId}`, {
     method: "DELETE",
+  });
+}
+
+export function getDashboardSummary(): Promise<DashboardSummary> {
+  return apiFetch<DashboardSummary>("/api/v1/dashboard/summary", {
+    cache: "no-store",
+  });
+}
+
+export function getSystemSettings(): Promise<SystemSettings> {
+  return apiFetch<SystemSettings>("/api/v1/dashboard/settings", {
+    cache: "no-store",
+  });
+}
+
+export function updateSystemSettings(payload: Partial<SystemSettings>): Promise<SystemSettings> {
+  return apiFetch<SystemSettings>("/api/v1/dashboard/settings", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
 }
