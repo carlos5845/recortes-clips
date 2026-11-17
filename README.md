@@ -6,32 +6,49 @@ El plan arquitectónico y funcional completo se encuentra en [`docs/plan_maestro
 
 ---
 
+## 🏗️ Estado de Implementación: Primera Versión Funcional (Fases 1 a 9)
+
+| Fase | Título | Estado | Detalle |
+|---|---|:---:|---|
+| **Fase 1** | **Infraestructura y Monorepo** | ✅ Completada | Docker Compose (PostgreSQL 16, Redis 7, FastAPI, Celery, Next.js), uv y monorepo. |
+| **Fase 2** | **Integración con Twitch OAuth 2.0 y Helix** | ✅ Completada | Token encryption (Fernet), OAuth endpoints, base de datos de canales y streams. |
+| **Fase 3** | **Captura y Almacenamiento del Chat en Tiempo Real** | ✅ Completada | Twitch EventSub WebSocket, buffer por lotes y monitor en tiempo real. |
+| **Fase 4** | **Procesamiento y Análisis Estadístico del Chat** | ✅ Completada | Clasificador de emociones/reacciones, agregación por ventanas de 10s y Z-Score anomaly detection. |
+| **Fase 5** | **Algoritmo Viral Moment Score (VMS)** | ✅ Completada | Clustering de ventanas adyacentes, cálculo $0.3M + 0.2U + 0.2R + 0.2S + 0.1P$ (0–100) y clasificación. |
+| **Fase 6** | **Sincronización Temporal y Clips** | ✅ Completada | Compensación de latencia de emisión (~4.5s), márgenes de contexto, API Helix y generación por lotes. |
+| **Fase 7** | **Dashboard y KPIs Consolidados** | ✅ Completada | Resumen de métricas de la plataforma, gráficos Recharts y panel de configuración de umbrales. |
+| **Fase 8** | **Validación y Banco de Pruebas (Ground-Truth)** | ✅ Completada | Harness de validación con Precision, Recall, F1-Score y rechazo de spam por métrica $U$. |
+| **Fase 9** | **Despliegue y Primera Versión Funcional** | ✅ Completada | Contenedorización de producción frontend/backend, Docker Compose full-stack y migraciones Alembic. |
+
+---
+
 ## 🏗️ Estructura del Monorepo
 
 ```text
 PythonProject14/
 ├── frontend/               # Next.js 16 (App Router) + TypeScript + Tailwind CSS + shadcn/ui
-│   ├── app/                # Rutas y páginas (incluye layout con React Query y monitor)
-│   ├── components/         # Componentes UI (shadcn) y tarjetas de estado
-│   ├── hooks/              # Custom hooks (useHealth con React Query)
+│   ├── app/                # Rutas y páginas
+│   ├── components/         # Componentes UI (KPIs, Chat, Métricas, Momentos, Clips, Benchmark, Configuración)
+│   ├── hooks/              # React Query custom hooks
 │   ├── services/           # Clientes HTTP (api.ts para FastAPI)
-│   └── types/              # Definiciones TypeScript compartidas
+│   ├── types/              # Definiciones TypeScript compartidas
+│   └── Dockerfile          # Contenedor standalone para producción
 ├── backend/                # FastAPI + SQLAlchemy 2 (asíncrono) + asyncpg + Celery + uv
 │   ├── app/
-│   │   ├── api/            # Endpoints REST (/health, y futuros /auth, /channels, etc.)
+│   │   ├── api/            # Endpoints REST (auth, channels, chat, metrics, moments, clips, dashboard, benchmark)
 │   │   ├── core/           # Configuración (pydantic-settings), BD, Redis y logs estructurados
-│   │   ├── models/         # Modelos SQLAlchemy (DeclarativeBase)
-│   │   ├── workers/        # Worker Celery y tareas asíncronas en segundo plano
-│   │   ├── collectors/     # Colectores de chat (Twitch EventSub para Fase 3)
-│   │   ├── processors/     # Procesamiento y métricas temporales de chat (Fase 4)
-│   │   ├── detectors/      # Algoritmo de detección de picos y momentos (Fase 5)
-│   │   ├── scoring/        # Motor Viral Moment Score (VMS) (Fase 5)
-│   │   └── clips/          # Generación y sincronización de clips (Fase 6)
+│   │   ├── models/         # Modelos SQLAlchemy (Channel, Stream, ChatMessage, Metric, Moment, Clip, Setting)
+│   │   ├── workers/        # Worker Celery y tareas asíncronas
+│   │   ├── collectors/     # Colectores de chat (Twitch EventSub)
+│   │   ├── processors/     # Clasificación y agregación estadística
+│   │   ├── detectors/      # Algoritmo de clustering y benchmark ground-truth
+│   │   ├── scoring/        # Motor Viral Moment Score (VMS)
+│   │   └── clips/          # Sincronización temporal con el VOD y generación de clips
 │   ├── migrations/         # Migraciones asíncronas con Alembic
-│   └── tests/              # Tests unitarios y de integración con pytest
+│   └── tests/              # 45 tests unitarios y de integración con pytest
 ├── infrastructure/         # Configuración de Docker y scripts auxiliares
 ├── docs/                   # Documentación y plan maestro
-├── docker-compose.yml      # Orquestación de PostgreSQL 16, Redis 7, Backend y Worker
+├── docker-compose.yml      # Orquestación de PostgreSQL 16, Redis 7, Backend, Worker y Frontend
 ├── .env.example            # Plantilla documentada de variables de entorno
 └── README.md
 ```
@@ -40,7 +57,7 @@ PythonProject14/
 
 ## ⚙️ Requisitos Previos
 
-- **Docker Desktop** (para PostgreSQL, Redis, Backend y Celery Worker).
+- **Docker Desktop** (para PostgreSQL, Redis, Backend, Celery Worker y Frontend).
 - **Python 3.12** y [**uv**](https://github.com/astral-sh/uv) (para desarrollo local del backend).
 - **Node.js** (v20+) y **npm** (para desarrollo local del frontend).
 
@@ -50,52 +67,50 @@ PythonProject14/
 
 ### 1. Variables de entorno
 
-Copia la plantilla a `.env` en la raíz (y si trabajas en local con el frontend, a `frontend/.env.local`):
+Copia la plantilla a `.env` en la raíz (y a `frontend/.env.local` si ejecutas el frontend en local):
 
 ```powershell
 Copy-Item .env.example .env
 Copy-Item frontend/.env.example frontend/.env.local
 ```
 
-### 2. Levantar la infraestructura y servicios backend (Docker Compose)
+### 2. Levantar con Docker Compose (Pila Completa)
 
 ```powershell
 docker compose up -d --build
 ```
 
-Esto inicia 4 servicios comunicados entre sí:
+Esto inicia los 5 servicios interconectados:
 - **`postgres`** (`localhost:5432`)
 - **`redis`** (`localhost:6379`)
 - **`backend`** (`http://localhost:8000`)
 - **`worker`** (Celery worker conectado a Redis)
+- **`frontend`** (`http://localhost:3000`)
 
-Verifica que estén todos saludables (`healthy`):
+### 3. Desarrollo Local Rápido
+
+Si prefieres ejecutar en caliente en Windows:
+
+**Backend:**
 ```powershell
-docker compose ps
+cd backend
+uv sync
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --port 8000
 ```
 
-Verifica el endpoint de salud:
-```powershell
-curl http://localhost:8000/health
-# {"status":"ok","db":"ok","redis":"ok"}
-```
-
-### 3. Levantar el Frontend (Next.js)
-
-En una terminal independiente:
-
+**Frontend:**
 ```powershell
 cd frontend
+npm install
 npm run dev
 ```
 
-Abre [http://localhost:3000](http://localhost:3000) en tu navegador para ver el monitor del sistema en tiempo real.
-
 ---
 
-## 🧪 Pruebas y Validación de Calidad
+## 🧪 Verificación y Testing
 
-### Backend
+Ejecutar la suite completa de 45 pruebas unitarias y de integración:
 
 ```powershell
 cd backend
@@ -104,30 +119,10 @@ uv run ruff check .
 uv run mypy app
 ```
 
-### Frontend
+Validación del frontend:
 
 ```powershell
 cd frontend
 npm run lint
 npm run build
 ```
-
----
-
-## 🗺️ Estado del Proyecto y Hoja de Ruta
-
-- [x] **Fase 1: Preparación del entorno y arquitectura base** (COMPLETADO)
-  - Monorepo estructurado
-  - Docker Compose (PostgreSQL 16, Redis 7, FastAPI, Celery)
-  - Backend FastAPI asíncrono, Alembic y Celery verificados
-  - Frontend Next.js con React Query, shadcn/ui y monitor de `/health`
-- [ ] **Fase 2: Integración con Twitch (Hito 1 - Parte 1)**
-  - Twitch Developer Console (Client ID & Secret)
-  - Flujo OAuth 2.0 y almacenamiento cifrado de tokens
-  - Helix API: listar canales y estado de streams
-- [ ] **Fase 3: Captura y almacenamiento del chat (Hito 1 - Parte 2)**
-  - Twitch EventSub WebSocket (`channel.chat.message`)
-  - Pipeline de ingesta asíncrona hacia PostgreSQL
-- [ ] **Fase 4 & 5: Motor de análisis y Viral Moment Score (VMS)**
-- [ ] **Fase 6: Sincronización VOD y generación de clips**
-- [ ] **Fase 7: Dashboard completo de analítica y clips**
