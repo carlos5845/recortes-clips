@@ -1,6 +1,7 @@
 import type { ChatMessage, ChatStatus } from "@/types/chat";
 import type { HealthResponse } from "@/types/health";
 import type { ChatMetric } from "@/types/metrics";
+import type { DetectedMoment } from "@/types/moments";
 import type { Channel, Stream, TwitchAccount } from "@/types/twitch";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -114,5 +115,23 @@ export function computeMetrics(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ minutes_back: minutesBack, window_size_seconds: windowSizeSeconds }),
+  });
+}
+
+export function getChannelMoments(channelId: string, limit: number = 20): Promise<DetectedMoment[]> {
+  return apiFetch<DetectedMoment[]>(`/api/v1/channels/${channelId}/moments?limit=${limit}`, {
+    cache: "no-store",
+  });
+}
+
+export function getMomentDetail(momentId: string): Promise<DetectedMoment> {
+  return apiFetch<DetectedMoment>(`/api/v1/moments/${momentId}`, {
+    cache: "no-store",
+  });
+}
+
+export function detectMoments(channelId: string, minutesBack: number = 60): Promise<DetectedMoment[]> {
+  return apiFetch<DetectedMoment[]>(`/api/v1/channels/${channelId}/moments/detect?minutes_back=${minutesBack}`, {
+    method: "POST",
   });
 }
