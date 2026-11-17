@@ -177,3 +177,46 @@ class TwitchService:
 
         data = res.json().get("data", [])
         return data[0] if data else None
+
+    async def create_chat_eventsub_subscription(
+        self,
+        session_id: str,
+        broadcaster_user_id: str,
+        user_user_id: str,
+        access_token: str,
+    ) -> dict[str, Any]:
+        """Create a channel.chat.message EventSub subscription bound to a WebSocket session."""
+        client = await self._get_client()
+        headers = {
+            "Client-Id": self.settings.twitch_client_id,
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        }
+        body = {
+            "type": "channel.chat.message",
+            "version": "1",
+            "condition": {
+                "broadcaster_user_id": broadcaster_user_id,
+                "user_user_id": user_user_id,
+            },
+            "transport": {
+                "method": "websocket",
+                "session_id": session_id,
+            },
+        }
+        try:
+            res = await client.post(
+                f"{TWITCH_HELIX_BASE}/eventsub/subscriptions",
+                headers=headers,
+                json=body,
+            )
+        except Exception as exc:
+            raise TwitchAPIError(f"Network error creating EventSub subscription: {exc}") from exc
+
+        if res.status_code not in (200, 202):
+            logger.error("eventsub_sub_failed", status=res.status_code, body=res.text)
+            raise TwitchAPIError(
+                "Failed to subscribe to chat eventsub", res.status_code, res.text
+            )
+
+        return res.json()  # type: ignore[no-any-return]

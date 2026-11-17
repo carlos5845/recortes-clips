@@ -1,3 +1,4 @@
+import type { ChatMessage, ChatStatus } from "@/types/chat";
 import type { HealthResponse } from "@/types/health";
 import type { Channel, Stream, TwitchAccount } from "@/types/twitch";
 
@@ -59,4 +60,34 @@ export function toggleChannelMonitor(channelId: string, isMonitored: boolean): P
 
 export function getChannelStream(channelId: string): Promise<Stream | null> {
   return apiFetch<Stream | null>(`/api/v1/channels/${channelId}/stream`, { cache: "no-store" });
+}
+
+export function getChatStatus(): Promise<ChatStatus> {
+  return apiFetch<ChatStatus>("/api/v1/chat/status", { cache: "no-store" });
+}
+
+export function startChatIngestion(): Promise<ChatStatus> {
+  return apiFetch<ChatStatus>("/api/v1/chat/start", { method: "POST" });
+}
+
+export function stopChatIngestion(): Promise<ChatStatus> {
+  return apiFetch<ChatStatus>("/api/v1/chat/stop", { method: "POST" });
+}
+
+export function getChannelMessages(channelId: string, limit: number = 50): Promise<ChatMessage[]> {
+  return apiFetch<ChatMessage[]>(`/api/v1/channels/${channelId}/messages?limit=${limit}`, {
+    cache: "no-store",
+  });
+}
+
+export function simulateChat(
+  channelId: string,
+  scenario: string = "laugh",
+  count: number = 5
+): Promise<ChatMessage[]> {
+  return apiFetch<ChatMessage[]>(`/api/v1/channels/${channelId}/simulate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scenario, count }),
+  });
 }

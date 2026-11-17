@@ -1,0 +1,272 @@
+import asyncio
+import uuid
+from collections import deque
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.collectors.eventsub import EventSubClient, ParsedChatMessage
+from app.core.db import get_sessionmaker
+from app.core.logging import get_logger
+from app.core.security import decrypt_token
+from app.models.chat import ChatMessage
+from app.models.twitch import Channel, Stream, TwitchAccount
+from app.services.twitch_service import TwitchService
+
+logger = get_logger(__name__)
+
+
+class ChatIngestionManager:
+    """Orchestrates Twitch EventSub chat collection, channel subscriptions, and persistence."""
+
+    def __init__(self, twitch_service: TwitchService | None = None) -> None:
+        self.twitch_service = twitch_service or TwitchService()
+        self.client = EventSubClient(
+            on_message=self.handle_message,
+            on_session_welcome=self.handle_session_welcome,
+        )
+        self._task: asyncio.Task[None] | None = None
+        self._flush_task: asyncio.Task[None] | None = None
+        self._buffer: list[ChatMessage] = []
+        self._buffer_lock = asyncio.Lock()
+
+        # Cache broadcaster_user_id -> (channel_id, stream_id)
+        self._channel_cache: dict[str, tuple[uuid.UUID, uuid.UUID | None]] = {}
+        self._recent_timestamps: deque[datetime] = deque(maxlen=1000)
+
+        self.total_messages_received = 0
+        self.total_messages_persisted = 0
+        self.last_message_at: datetime | None = None
+        self.status = "idle"
+
+    async def start(self) -> None:
+        """Start the background ingestion listener and batch flusher."""
+        if self._task and not self._task.done():
+            logger.info("ingestion_manager_already_running")
+            return
+
+        self.status = "running"
+        await self.refresh_channel_cache()
+        self._task = asyncio.create_task(self.client.start(), name="eventsub_listener")
+        self._flush_task = asyncio.create_task(self._periodic_flush(), name="eventsub_flusher")
+        logger.info("ingestion_manager_started")
+
+    async def stop(self) -> None:
+        """Stop listener and flush remaining messages."""
+        self.status = "stopped"
+        self.client.stop()
+        if self._task:
+            self._task.cancel()
+        if self._flush_task:
+            self._flush_task.cancel()
+        await self.flush_buffer()
+        logger.info("ingestion_manager_stopped")
+
+    async def _load_cache_from_db(self, db: AsyncSession) -> None:
+        stmt = select(Channel).where(Channel.is_monitored.is_(True))
+        res = await db.execute(stmt)
+        channels = res.scalars().all()
+
+        for chan in channels:
+            stream_stmt = (
+                select(Stream.id)
+                .where(Stream.channel_id == chan.id, Stream.is_live.is_(True))
+                .order_by(Stream.started_at.desc())
+                .limit(1)
+            )
+            stream_res = await db.execute(stream_stmt)
+            stream_id = stream_res.scalar_one_or_none()
+            self._channel_cache[chan.twitch_channel_id] = (chan.id, stream_id)
+
+    async def refresh_channel_cache(self, db: AsyncSession | None = None) -> None:
+        """Cache active monitored channels and live stream IDs from the database."""
+        if db:
+            await self._load_cache_from_db(db)
+        else:
+            sessionmaker = get_sessionmaker()
+            async with sessionmaker() as session:
+                await self._load_cache_from_db(session)
+
+        logger.info("channel_cache_refreshed", channels_count=len(self._channel_cache))
+
+    async def handle_session_welcome(self, session_id: str) -> None:
+        """Subscribe to channel.chat.message for all monitored channels."""
+        logger.info("subscribing_monitored_channels", session_id=session_id)
+        sessionmaker = get_sessionmaker()
+        async with sessionmaker() as db:
+            stmt = (
+                select(Channel, TwitchAccount)
+                .join(TwitchAccount, Channel.twitch_account_id == TwitchAccount.id)
+                .where(Channel.is_monitored.is_(True))
+            )
+            res = await db.execute(stmt)
+            rows = res.all()
+
+            for chan, acc in rows:
+                try:
+                    access_token = decrypt_token(acc.access_token_enc)
+                    await self.twitch_service.create_chat_eventsub_subscription(
+                        session_id=session_id,
+                        broadcaster_user_id=chan.twitch_channel_id,
+                        user_user_id=acc.twitch_user_id,
+                        access_token=access_token,
+                    )
+                    logger.info("eventsub_subscribed_channel", channel=chan.broadcaster_login)
+                except Exception as exc:
+                    logger.error(
+                        "eventsub_subscribe_failed",
+                        channel=chan.broadcaster_login,
+                        error=str(exc),
+                    )
+
+    async def handle_message(self, parsed: ParsedChatMessage) -> None:
+        """Queue parsed message in memory buffer for batch writing."""
+        now = datetime.now(UTC)
+        self.total_messages_received += 1
+        self.last_message_at = now
+        self._recent_timestamps.append(now)
+
+        cache_entry = self._channel_cache.get(parsed.broadcaster_user_id)
+        if not cache_entry:
+            await self.refresh_channel_cache()
+            cache_entry = self._channel_cache.get(parsed.broadcaster_user_id)
+
+        if not cache_entry:
+            return
+
+        channel_id, stream_id = cache_entry
+
+        db_msg = ChatMessage(
+            channel_id=channel_id,
+            stream_id=stream_id,
+            twitch_message_id=parsed.twitch_message_id,
+            chatter_user_id=parsed.chatter_user_id,
+            chatter_user_login=parsed.chatter_user_login,
+            chatter_user_name=parsed.chatter_user_name,
+            message_text=parsed.message_text,
+            message_type=parsed.message_type,
+            emotes=parsed.emotes,
+            badges=parsed.badges,
+            color=parsed.color,
+            is_cheer=parsed.is_cheer,
+            bits=parsed.bits,
+            sent_at=parsed.sent_at,
+        )
+
+        async with self._buffer_lock:
+            self._buffer.append(db_msg)
+            if len(self._buffer) >= 50:
+                asyncio.create_task(self.flush_buffer())
+
+    async def flush_buffer(self) -> None:
+        """Flush buffered chat messages to PostgreSQL."""
+        async with self._buffer_lock:
+            if not self._buffer:
+                return
+            to_insert = list(self._buffer)
+            self._buffer.clear()
+
+        sessionmaker = get_sessionmaker()
+        try:
+            async with sessionmaker() as db:
+                db.add_all(to_insert)
+                await db.commit()
+                self.total_messages_persisted += len(to_insert)
+                logger.debug("chat_messages_persisted", count=len(to_insert))
+        except Exception as exc:
+            logger.error("chat_flush_failed", count=len(to_insert), error=str(exc))
+            # Put items back in buffer
+            async with self._buffer_lock:
+                self._buffer = to_insert + self._buffer
+
+    async def _periodic_flush(self) -> None:
+        """Flush buffer every 1 second to ensure low-latency persistence."""
+        while self.status == "running":
+            await asyncio.sleep(1.0)
+            await self.flush_buffer()
+
+    def get_stats(self) -> dict[str, Any]:
+        """Compute live telemetry metrics."""
+        now = datetime.now(UTC)
+        cutoff = now - timedelta(seconds=60)
+        recent_count = sum(1 for ts in self._recent_timestamps if ts >= cutoff)
+        mps = round(recent_count / 60.0, 2)
+
+        conn_at = self.client.connected_at.isoformat() if self.client.connected_at else None
+        return {
+            "status": self.client.status if self.status == "running" else self.status,
+            "connected_at": conn_at,
+            "monitored_channels": len(self._channel_cache),
+            "total_messages_received": self.total_messages_received,
+            "total_messages_persisted": self.total_messages_persisted,
+            "messages_per_second": mps,
+            "last_message_at": self.last_message_at.isoformat() if self.last_message_at else None,
+        }
+
+    async def simulate_message(
+        self,
+        broadcaster_user_id: str,
+        chatter_login: str,
+        chatter_name: str,
+        text: str,
+        emotes: list[dict[str, Any]] | None = None,
+        db: AsyncSession | None = None,
+    ) -> ChatMessage:
+        """Inject a message directly for testing and algorithmic simulation."""
+        now = datetime.now(UTC)
+        cache_entry = self._channel_cache.get(broadcaster_user_id)
+        if not cache_entry:
+            await self.refresh_channel_cache(db=db)
+            cache_entry = self._channel_cache.get(broadcaster_user_id)
+
+        if not cache_entry:
+            err_msg = f"No monitored channel found with broadcaster id {broadcaster_user_id}"
+            raise ValueError(err_msg)
+
+        channel_id, stream_id = cache_entry
+        msg = ChatMessage(
+            channel_id=channel_id,
+            stream_id=stream_id,
+            twitch_message_id=f"sim_{uuid.uuid4().hex[:12]}",
+            chatter_user_id=f"user_{uuid.uuid4().hex[:8]}",
+            chatter_user_login=chatter_login,
+            chatter_user_name=chatter_name,
+            message_text=text,
+            message_type="text",
+            emotes=emotes or [],
+            badges=[],
+            color="#9146FF",
+            is_cheer=False,
+            bits=0,
+            sent_at=now,
+        )
+
+        if db:
+            db.add(msg)
+            await db.commit()
+            await db.refresh(msg)
+        else:
+            sessionmaker = get_sessionmaker()
+            async with sessionmaker() as session:
+                session.add(msg)
+                await session.commit()
+                await session.refresh(msg)
+
+        self.total_messages_received += 1
+        self.total_messages_persisted += 1
+        self.last_message_at = now
+        self._recent_timestamps.append(now)
+        return msg
+
+
+# Global singleton manager instance
+_manager: ChatIngestionManager | None = None
+
+
+def get_ingestion_manager() -> ChatIngestionManager:
+    global _manager
+    if _manager is None:
+        _manager = ChatIngestionManager()
+    return _manager
