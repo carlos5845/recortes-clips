@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -76,6 +77,18 @@ async def trigger_moment_detection(
     chan_res = await db.execute(chan_stmt)
     if not chan_res.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+
+    from app.processors.window_aggregator import WindowAggregator
+
+    now = datetime.now(UTC)
+    start_time = now - timedelta(minutes=15)
+    aggregator = WindowAggregator()
+    await aggregator.compute_range(
+        channel_id=channel_id,
+        start_time=start_time,
+        end_time=now,
+        db=db,
+    )
 
     detected = await detector.detect_moments(channel_id=channel_id, db=db)
     # Re-fetch with loaded score relationship

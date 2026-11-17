@@ -34,6 +34,7 @@ class ChatIngestionManager:
         self._task: asyncio.Task[None] | None = None
         self._irc_task: asyncio.Task[None] | None = None
         self._flush_task: asyncio.Task[None] | None = None
+        self._detect_task: asyncio.Task[None] | None = None
         self._buffer: list[ChatMessage] = []
         self._buffer_lock = asyncio.Lock()
 
@@ -58,6 +59,9 @@ class ChatIngestionManager:
         self._task = asyncio.create_task(self.client.start(), name="eventsub_listener")
         self._irc_task = asyncio.create_task(self.irc_client.start(), name="irc_listener")
         self._flush_task = asyncio.create_task(self._periodic_flush(), name="eventsub_flusher")
+        self._detect_task = asyncio.create_task(
+            self._periodic_detection(), name="auto_moment_detector"
+        )
         logger.info("ingestion_manager_started")
 
     async def stop(self) -> None:
@@ -71,6 +75,8 @@ class ChatIngestionManager:
             self._irc_task.cancel()
         if self._flush_task:
             self._flush_task.cancel()
+        if self._detect_task:
+            self._detect_task.cancel()
         await self.flush_buffer()
         logger.info("ingestion_manager_stopped")
 
@@ -187,24 +193,66 @@ class ChatIngestionManager:
             to_insert = list(self._buffer)
             self._buffer.clear()
 
+        # Filter only messages for channels currently in _channel_cache
+        valid_channel_ids = {chan_id for chan_id, _ in self._channel_cache.values()}
+        to_insert_valid = [m for m in to_insert if m.channel_id in valid_channel_ids]
+        if not to_insert_valid:
+            return
+
         sessionmaker = get_sessionmaker()
         try:
             async with sessionmaker() as db:
-                db.add_all(to_insert)
+                db.add_all(to_insert_valid)
                 await db.commit()
-                self.total_messages_persisted += len(to_insert)
-                logger.debug("chat_messages_persisted", count=len(to_insert))
+                self.total_messages_persisted += len(to_insert_valid)
+                logger.debug("chat_messages_persisted", count=len(to_insert_valid))
         except Exception as exc:
-            logger.error("chat_flush_failed", count=len(to_insert), error=str(exc))
-            # Put items back in buffer
-            async with self._buffer_lock:
-                self._buffer = to_insert + self._buffer
+            logger.error("chat_flush_failed", count=len(to_insert_valid), error=str(exc))
 
     async def _periodic_flush(self) -> None:
         """Flush buffer every 1 second to ensure low-latency persistence."""
         while self.status == "running":
             await asyncio.sleep(1.0)
             await self.flush_buffer()
+
+    async def _periodic_detection(self) -> None:
+        """Periodically scan recent chat, compute metrics, and detect viral moments."""
+        from app.detectors.moment_detector import MomentDetector
+        from app.processors.window_aggregator import WindowAggregator
+
+        aggregator = WindowAggregator()
+        detector = MomentDetector()
+
+        # Wait initial 15s to let messages accumulate
+        await asyncio.sleep(15.0)
+
+        while self.status == "running":
+            try:
+                now = datetime.now(UTC)
+                start_time = now - timedelta(minutes=5)
+                sessionmaker = get_sessionmaker()
+
+                async with sessionmaker() as db:
+                    chan_ids = list({cid for cid, _ in self._channel_cache.values()})
+                    for cid in chan_ids:
+                        try:
+                            await aggregator.compute_range(
+                                channel_id=cid,
+                                start_time=start_time,
+                                end_time=now,
+                                db=db,
+                            )
+                            await detector.detect_moments(channel_id=cid, db=db)
+                        except Exception as exc:
+                            logger.debug(
+                                "auto_detect_channel_failed",
+                                channel_id=str(cid),
+                                error=str(exc),
+                            )
+            except Exception as exc:
+                logger.warning("periodic_detection_cycle_error", error=str(exc))
+
+            await asyncio.sleep(20.0)
 
     def get_stats(self) -> dict[str, Any]:
         """Compute live telemetry metrics."""

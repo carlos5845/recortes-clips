@@ -23,7 +23,7 @@ export function useChannelMessages(channelId: string | null) {
     queryKey: ["channel-messages", channelId],
     queryFn: () => (channelId ? getChannelMessages(channelId, 50) : []),
     enabled: Boolean(channelId),
-    refetchInterval: 2000,
+    refetchInterval: 1000,
   });
 }
 

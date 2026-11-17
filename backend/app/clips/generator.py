@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -130,6 +131,7 @@ class ClipGenerator:
                 "clip_type": "twitch_api_simulated",
             }
 
+        now_dt = datetime.now(UTC)
         clip = Clip(
             channel_id=channel.id,
             stream_id=stream.id if stream else None,
@@ -146,6 +148,8 @@ class ClipGenerator:
             status="completed",
             clip_type=clip_data.get("clip_type", "twitch_api"),
             vms_score=vms_val,
+            created_at=now_dt,
+            updated_at=now_dt,
         )
 
         db.add(clip)
