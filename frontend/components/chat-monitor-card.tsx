@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,11 +8,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import {
   useChannelMessages,
   useChatStatus,
-  useSimulateChat,
   useStartChatIngestion,
   useStopChatIngestion,
 } from "@/hooks/use-chat";
-import { useChannels } from "@/hooks/use-twitch";
+import { useChannels, useChannelStream } from "@/hooks/use-twitch";
 import type { ChatMessage } from "@/types/chat";
 
 function MessageItem({ msg }: { msg: ChatMessage }) {
@@ -22,29 +21,84 @@ function MessageItem({ msg }: { msg: ChatMessage }) {
     second: "2-digit",
   });
 
+  // Ensure high contrast against black background
+  const chatterColor =
+    msg.color && msg.color !== "#000000" && msg.color !== "#111111"
+      ? msg.color
+      : "#bf80ff";
+
   return (
-    <div className="flex items-baseline gap-2 py-1 text-xs border-b border-border/40 last:border-0">
-      <span className="text-[10px] text-muted-foreground font-mono shrink-0">{timeStr}</span>
+    <div className="flex items-baseline gap-2 py-1 text-xs border-b border-zinc-800/50 last:border-0 leading-relaxed font-sans">
+      <span className="text-[11px] text-zinc-400 font-mono shrink-0 select-none">
+        {timeStr}
+      </span>
       <span
-        className="font-semibold shrink-0"
-        style={{ color: msg.color || "#9146FF" }}
+        className="font-bold shrink-0 text-xs"
+        style={{ color: chatterColor }}
       >
         {msg.chatter_user_name}:
       </span>
-      <span className="text-zinc-800 dark:text-zinc-200 break-words">{msg.message_text}</span>
+      <span className="text-white font-normal break-words text-[13px]">
+        {msg.message_text}
+      </span>
     </div>
   );
 }
 
-export function ChatMonitorCard() {
+function StreamLiveIndicator({ channelId }: { channelId: string }) {
+  const { data: stream } = useChannelStream(channelId);
+  if (stream?.is_live) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[10px] text-red-400 font-bold">
+        <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
+        {stream.viewer_count.toLocaleString()}
+      </span>
+    );
+  }
+  return <span className="text-[10px] text-zinc-500">Offline</span>;
+}
+
+export function ChatMonitorCard({
+  activeChannelId: propActiveChannelId,
+  onSelectChannel,
+}: {
+  activeChannelId?: string | null;
+  onSelectChannel?: (id: string) => void;
+}) {
   const { data: status } = useChatStatus();
   const { data: channels } = useChannels();
-  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+  const [internalChannelId, setInternalChannelId] = useState<string | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
 
-  const activeChannelId = selectedChannelId || (channels && channels.length > 0 ? channels[0].id : null);
-  const { data: messages, isPending: loadingMessages } = useChannelMessages(activeChannelId);
+  const activeChannelId =
+    propActiveChannelId !== undefined
+      ? propActiveChannelId
+      : internalChannelId || (channels && channels.length > 0 ? channels[0].id : null);
 
-  const simulateMutation = useSimulateChat();
+  const activeChannel = channels?.find((c) => c.id === activeChannelId);
+
+  const handleChannelSelect = (id: string) => {
+    setInternalChannelId(id);
+    if (onSelectChannel) {
+      onSelectChannel(id);
+    }
+  };
+
+  const { data: rawMessages, isPending: loadingMessages } = useChannelMessages(activeChannelId);
+
+  // Reverse so oldest is at top, newest at bottom (Twitch style)
+  const messages = useMemo(() => {
+    if (!rawMessages) return [];
+    return [...rawMessages].reverse();
+  }, [rawMessages]);
+
+  // Auto-scroll to bottom as new messages arrive
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [messages]);
+
   const startMutation = useStartChatIngestion();
   const stopMutation = useStopChatIngestion();
 
@@ -55,23 +109,23 @@ export function ChatMonitorCard() {
       <CardHeader>
         <div className="flex items-center justify-between">
           <CardTitle className="text-lg flex items-center gap-2">
-            Captura de Chat
+            Captura de Chat en Vivo
             {isIngestionRunning ? (
-              <Badge variant="default" className="bg-green-600 hover:bg-green-700 text-white font-medium">
+              <Badge variant="default" className="bg-green-600 hover:bg-green-700 text-white font-medium text-xs">
                 🟢 Ingesta Activa
               </Badge>
             ) : (
-              <Badge variant="outline" className="text-muted-foreground">
+              <Badge variant="outline" className="text-muted-foreground text-xs">
                 ⚪ Ingesta en Pausa
               </Badge>
             )}
           </CardTitle>
           <Badge variant="outline" className="text-purple-600 border-purple-500/30">
-            Fase 3 · EventSub
+            Twitch IRC & EventSub
           </Badge>
         </div>
         <CardDescription>
-          Recepción y almacenamiento continuo de mensajes en PostgreSQL para el análisis de momentos virales.
+          Recepción en tiempo real y almacenamiento directo de los mensajes de chat para el análisis y corte de clips.
         </CardDescription>
       </CardHeader>
 
@@ -98,8 +152,8 @@ export function ChatMonitorCard() {
           </div>
         </div>
 
-        {/* Ingestion Control Buttons */}
-        <div className="flex items-center gap-2">
+        {/* Ingestion Controls */}
+        <div className="flex items-center justify-between flex-wrap gap-2">
           {isIngestionRunning ? (
             <Button
               size="sm"
@@ -108,7 +162,7 @@ export function ChatMonitorCard() {
               onClick={() => stopMutation.mutate()}
               className="text-xs"
             >
-              Pausar Ingesta WebSocket
+              Pausar Ingesta de Chat
             </Button>
           ) : (
             <Button
@@ -118,121 +172,79 @@ export function ChatMonitorCard() {
               onClick={() => startMutation.mutate()}
               className="text-xs bg-purple-600 hover:bg-purple-700 text-white"
             >
-              Iniciar Conexión EventSub
+              ▶ Iniciar Captura de Chat
             </Button>
           )}
 
-          {channels && channels.length > 1 && (
-            <div className="flex items-center gap-1 ml-auto text-xs">
-              <span className="text-muted-foreground">Canal:</span>
-              <select
-                className="bg-background border rounded px-2 py-1 text-xs"
-                value={activeChannelId || ""}
-                onChange={(e) => setSelectedChannelId(e.target.value)}
-              >
-                {channels.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    @{c.broadcaster_login}
-                  </option>
-                ))}
-              </select>
+          {activeChannel && (
+            <div className="text-xs text-muted-foreground flex items-center gap-2">
+              <span>Canal seleccionado:</span>
+              <span className="font-bold text-purple-600 dark:text-purple-400">@{activeChannel.broadcaster_login}</span>
             </div>
           )}
         </div>
 
-        {/* Live Chat Feed */}
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between text-xs text-muted-foreground pb-1">
-            <span>Mensajes Recientes en PostgreSQL:</span>
-            <span>{messages?.length ?? 0} mensajes cargados</span>
+        {/* Channel Switcher Tabs */}
+        {channels && channels.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+              Seleccionar Canal para ver chat:
+            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {channels.map((c) => {
+                const isSelected = c.id === activeChannelId;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => handleChannelSelect(c.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      isSelected
+                        ? "bg-purple-600 text-white shadow-sm ring-2 ring-purple-400/50"
+                        : "bg-muted/80 hover:bg-muted text-foreground border border-border"
+                    }`}
+                  >
+                    <span>@{c.broadcaster_login}</span>
+                    <StreamLiveIndicator channelId={c.id} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Live Chat Window */}
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>
+              Chat en vivo de <strong>@{activeChannel?.broadcaster_login ?? "..."}</strong>:
+            </span>
+            <span>{messages.length} mensajes en pantalla</span>
           </div>
 
-          <div className="h-44 overflow-y-auto rounded-lg border bg-zinc-950 p-3 text-zinc-100 font-sans flex flex-col gap-1">
+          <div
+            ref={chatScrollRef}
+            className="h-72 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-white font-sans flex flex-col gap-1 shadow-inner"
+          >
             {loadingMessages ? (
-              <p className="text-xs text-zinc-500 m-auto">Cargando historial de chat...</p>
+              <p className="text-xs text-zinc-400 m-auto">Cargando mensajes del canal...</p>
             ) : messages && messages.length > 0 ? (
               messages.map((m) => <MessageItem key={m.id} msg={m} />)
             ) : (
-              <div className="m-auto text-center space-y-1">
-                <p className="text-xs text-zinc-400">No hay mensajes capturados para este canal.</p>
-                <p className="text-[11px] text-zinc-600">
-                  Usa los botones de simulación abajo para generar tráfico de prueba.
+              <div className="m-auto text-center space-y-2 py-6 px-4">
+                <div className="text-2xl">💬</div>
+                <p className="text-sm font-semibold text-white">
+                  Esperando mensajes de @{activeChannel?.broadcaster_login ?? "este canal"}...
+                </p>
+                <p className="text-xs text-zinc-400 max-w-sm">
+                  {isIngestionRunning
+                    ? "La ingesta está conectada. Los mensajes de Twitch aparecerán aquí en vivo tan pronto los usuarios escriban en el chat."
+                    : "La ingesta está pausada. Haz clic en 'Iniciar Captura de Chat' para conectar los canales."}
                 </p>
               </div>
             )}
           </div>
         </div>
-
-        {/* Algorithmic Simulation Tools */}
-        {activeChannelId && (
-          <div className="flex flex-col gap-2 pt-2 border-t">
-            <span className="text-xs font-semibold text-muted-foreground">
-              Simulador de Tráfico para Detección de Momentos:
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={simulateMutation.isPending}
-                onClick={() =>
-                  simulateMutation.mutate({
-                    channelId: activeChannelId,
-                    scenario: "laugh",
-                    count: 8,
-                  })
-                }
-                className="text-[11px]"
-              >
-                😂 Spike Risas
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={simulateMutation.isPending}
-                onClick={() =>
-                  simulateMutation.mutate({
-                    channelId: activeChannelId,
-                    scenario: "hype",
-                    count: 8,
-                  })
-                }
-                className="text-[11px]"
-              >
-                🔥 Spike Hype
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={simulateMutation.isPending}
-                onClick={() =>
-                  simulateMutation.mutate({
-                    channelId: activeChannelId,
-                    scenario: "clip",
-                    count: 5,
-                  })
-                }
-                className="text-[11px]"
-              >
-                🎬 Spike !clip
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={simulateMutation.isPending}
-                onClick={() =>
-                  simulateMutation.mutate({
-                    channelId: activeChannelId,
-                    scenario: "random",
-                    count: 3,
-                  })
-                }
-                className="text-[11px]"
-              >
-                💬 Chat normal
-              </Button>
-            </div>
-          </div>
-        )}
       </CardContent>
     </Card>
   );

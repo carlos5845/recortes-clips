@@ -50,12 +50,27 @@ function AnomalyBadge({ metric }: { metric: ChatMetric }) {
   );
 }
 
-export function MetricsChartCard() {
+export function MetricsChartCard({
+  activeChannelId: propActiveChannelId,
+  onSelectChannel,
+}: {
+  activeChannelId?: string | null;
+  onSelectChannel?: (id: string) => void;
+} = {}) {
   const { data: channels } = useChannels();
-  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+  const [internalChannelId, setInternalChannelId] = useState<string | null>(null);
 
   const activeChannelId =
-    selectedChannelId || (channels && channels.length > 0 ? channels[0].id : null);
+    propActiveChannelId !== undefined
+      ? propActiveChannelId
+      : internalChannelId || (channels && channels.length > 0 ? channels[0].id : null);
+
+  const handleSelect = (id: string) => {
+    setInternalChannelId(id);
+    if (onSelectChannel) {
+      onSelectChannel(id);
+    }
+  };
 
   const { data: metrics, isPending: loadingMetrics } = useChannelMetrics(activeChannelId);
   const { data: anomalies } = useChannelAnomalies(activeChannelId);
@@ -119,7 +134,7 @@ export function MetricsChartCard() {
               <select
                 className="bg-background border rounded px-2 py-1 text-xs"
                 value={activeChannelId || ""}
-                onChange={(e) => setSelectedChannelId(e.target.value)}
+                onChange={(e) => handleSelect(e.target.value)}
               >
                 {channels.map((c) => (
                   <option key={c.id} value={c.id}>

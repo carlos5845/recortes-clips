@@ -141,12 +141,27 @@ function MomentCardItem({
   );
 }
 
-export function DetectedMomentsCard() {
+export function DetectedMomentsCard({
+  activeChannelId: propActiveChannelId,
+  onSelectChannel,
+}: {
+  activeChannelId?: string | null;
+  onSelectChannel?: (id: string) => void;
+} = {}) {
   const { data: channels } = useChannels();
-  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+  const [internalChannelId, setInternalChannelId] = useState<string | null>(null);
 
   const activeChannelId =
-    selectedChannelId || (channels && channels.length > 0 ? channels[0].id : null);
+    propActiveChannelId !== undefined
+      ? propActiveChannelId
+      : internalChannelId || (channels && channels.length > 0 ? channels[0].id : null);
+
+  const handleSelect = (id: string) => {
+    setInternalChannelId(id);
+    if (onSelectChannel) {
+      onSelectChannel(id);
+    }
+  };
 
   const { data: moments, isPending: loadingMoments } = useChannelMoments(activeChannelId);
   const detectMutation = useDetectMoments();
@@ -183,7 +198,7 @@ export function DetectedMomentsCard() {
             <select
               aria-label="Seleccionar canal"
               value={activeChannelId ?? ""}
-              onChange={(e) => setSelectedChannelId(e.target.value)}
+              onChange={(e) => handleSelect(e.target.value)}
               className="text-xs bg-background border border-input rounded-md px-2 py-1"
             >
               {channels.map((c) => (
