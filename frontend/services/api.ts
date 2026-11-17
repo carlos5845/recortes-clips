@@ -1,3 +1,4 @@
+import type { BenchmarkResult } from "@/types/benchmark";
 import type { ChatMessage, ChatStatus } from "@/types/chat";
 import type { Clip } from "@/types/clips";
 import type { DashboardSummary, SystemSettings } from "@/types/dashboard";
@@ -202,5 +203,17 @@ export function updateSystemSettings(payload: Partial<SystemSettings>): Promise<
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+  });
+}
+
+export function getBenchmarkResults(): Promise<BenchmarkResult> {
+  return apiFetch<BenchmarkResult>("/api/v1/benchmark/results", {
+    cache: "no-store",
+  });
+}
+
+export function runBenchmark(minVmsScore: number = 60.0): Promise<BenchmarkResult> {
+  return apiFetch<BenchmarkResult>(`/api/v1/benchmark/run?min_vms_score=${minVmsScore}`, {
+    method: "POST",
   });
 }

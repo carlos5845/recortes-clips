@@ -30,6 +30,73 @@ class MomentDetector:
     def __init__(self, min_z_threshold: float = 1.8) -> None:
         self.min_z_threshold = min_z_threshold
 
+    def cluster_anomalies(self, metrics: list[ChatMetric]) -> list[dict]:
+        """Cluster adjacent anomaly windows into aggregated candidate moments."""
+        candidates = [
+            m for m in metrics if m.is_anomaly or m.z_score >= self.min_z_threshold
+        ]
+        if not candidates:
+            return []
+
+        # Sort by window_start
+        candidates.sort(key=lambda m: ensure_utc(m.window_start))
+
+        clusters: list[list[ChatMetric]] = []
+        current_cluster: list[ChatMetric] = [candidates[0]]
+
+        for win in candidates[1:]:
+            prev_win = current_cluster[-1]
+            gap = (ensure_utc(win.window_start) - ensure_utc(prev_win.window_end)).total_seconds()
+            if gap <= MERGE_GAP_SECONDS:
+                current_cluster.append(win)
+            else:
+                clusters.append(current_cluster)
+                current_cluster = [win]
+
+        if current_cluster:
+            clusters.append(current_cluster)
+
+        summaries: list[dict] = []
+        for cluster in clusters:
+            first_win = cluster[0]
+            last_win = cluster[-1]
+            peak_win = max(cluster, key=lambda w: w.message_count)
+            peak_time = ensure_utc(peak_win.window_start) + timedelta(
+                seconds=peak_win.window_size_seconds / 2
+            )
+            start_time = ensure_utc(first_win.window_start) - timedelta(seconds=CLIP_LEAD_SECONDS)
+            end_time = ensure_utc(last_win.window_end) + timedelta(seconds=CLIP_TAIL_SECONDS)
+            duration_seconds = int((end_time - start_time).total_seconds())
+
+            total_messages = sum(w.message_count for w in cluster)
+            total_laughs = sum(w.laugh_count for w in cluster)
+            total_hypes = sum(w.hype_count for w in cluster)
+            total_clips = sum(w.clip_request_count for w in cluster)
+            total_bits = sum(w.cheer_bits or 0 for w in cluster)
+            max_users = max(w.unique_chatters_count for w in cluster)
+            avg_participation = sum(w.user_participation_ratio for w in cluster) / len(cluster)
+            peak_mps = max(w.messages_per_second for w in cluster)
+
+            summaries.append(
+                {
+                    "start_time": start_time,
+                    "end_time": end_time,
+                    "peak_time": peak_time,
+                    "peak_z_score": peak_win.z_score,
+                    "peak_mps": peak_mps,
+                    "total_messages": total_messages,
+                    "unique_users": max_users,
+                    "participation_ratio": avg_participation,
+                    "laugh_count": total_laughs,
+                    "hype_count": total_hypes,
+                    "clip_request_count": total_clips,
+                    "cheer_bits": total_bits,
+                    "duration_seconds": duration_seconds,
+                    "cluster_windows": cluster,
+                }
+            )
+        return summaries
+
     async def detect_moments(
         self,
         channel_id: uuid.UUID,
@@ -114,7 +181,7 @@ class MomentDetector:
         total_laughs = sum(w.laugh_count for w in cluster)
         total_hypes = sum(w.hype_count for w in cluster)
         total_clips = sum(w.clip_request_count for w in cluster)
-        total_bits = sum(w.cheer_bits for w in cluster)
+        total_bits = sum(w.cheer_bits or 0 for w in cluster)
         max_users = max(w.unique_chatters_count for w in cluster)
         avg_participation = sum(w.user_participation_ratio for w in cluster) / len(cluster)
         peak_mps = max(w.messages_per_second for w in cluster)

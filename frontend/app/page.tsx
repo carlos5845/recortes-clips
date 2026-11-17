@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 
+import { BenchmarkEvaluationCard } from "@/components/benchmark-evaluation-card";
 import { ChatMonitorCard } from "@/components/chat-monitor-card";
 import { ClipsLibraryCard } from "@/components/clips-library-card";
 import { DashboardKpisCard } from "@/components/dashboard-kpis-card";
@@ -43,7 +44,7 @@ export default function Home() {
       <main className="flex flex-col items-center max-w-6xl w-full gap-8">
         <div className="space-y-3 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300">
-            Fase 7 · Dashboard Integral & Visualización de Resultados
+            Fase 8 · Validación, Pruebas de Rendimiento & Optimización
           </div>
           <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl text-zinc-900 dark:text-zinc-50">
             Twitch Clips AI
@@ -59,6 +60,9 @@ export default function Home() {
 
         {/* Global Platform KPIs */}
         <DashboardKpisCard />
+
+        {/* Benchmark & Ground-Truth Validation (Fase 8) */}
+        <BenchmarkEvaluationCard />
 
         {/* Dashboard Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 w-full items-start">
@@ -79,7 +83,7 @@ export default function Home() {
         <SystemSettingsCard />
 
         <footer className="text-xs text-zinc-500 dark:text-zinc-500 pt-6 text-center">
-          Fase 7 Completada · Dashboard & Control de Ajustes Operativos · Listo para Fase 8: Pruebas, Validación y Optimización.
+          Fase 8 Completada · Validación Ground-Truth, F1-Score & Filtros de Spam Validados · Listo para Fase 9: Despliegue.
         </footer>
       </main>
     </div>
