@@ -160,10 +160,24 @@ function ClipCardItem({
                 href={clip.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2.5 bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2.5 bg-primary text-primary-foreground hover:bg-primary/90 transition-colors gap-1"
               >
-                ▶️ Ver Clip
+                <span>▶️</span>
+                <span>Ver Clip</span>
               </a>
+              {clip.clip_type !== "twitch_api_simulated" && (
+                <a
+                  href={`http://localhost:8000/api/v1/clips/${clip.id}/download`}
+                  download={`${clip.title}.mp4`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2.5 bg-emerald-600 text-white hover:bg-emerald-700 transition-colors gap-1 shadow-sm"
+                  title="Descargar archivo MP4 en máxima calidad"
+                >
+                  <span>⬇️</span>
+                  <span>Descargar MP4</span>
+                </a>
+              )}
               {clip.embed_url && clip.embed_url !== clip.url && (
                 <a
                   href={clip.embed_url}

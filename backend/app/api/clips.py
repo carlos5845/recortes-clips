@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import re
+import urllib.parse
 import uuid
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +20,53 @@ from app.schemas.clips import BatchClipRequest, ClipResponse, CreateClipRequest
 from app.services.twitch_service import TwitchService
 
 router = APIRouter(prefix="/api/v1", tags=["clips"])
+
+
+async def resolve_twitch_clip_mp4(slug: str) -> str | None:
+    """Resolve direct high-definition MP4 download URL from Twitch GQL service."""
+    gql_url = "https://gql.twitch.tv/gql"
+    query = """
+    query GetClip($slug: ID!) {
+      clip(slug: $slug) {
+        id
+        title
+        playbackAccessToken(params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) {
+          signature
+          value
+        }
+        videoQualities {
+          quality
+          sourceURL
+          frameRate
+        }
+      }
+    }
+    """
+    headers = {"Client-Id": "kimne78kx3ncx6brgo4mv6wki5h1ko"}
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        try:
+            res = await client.post(
+                gql_url, json={"query": query, "variables": {"slug": slug}}, headers=headers
+            )
+            if res.status_code != 200:
+                return None
+            data = res.json()
+            clip_data = data.get("data", {}).get("clip")
+            if not clip_data:
+                return None
+            token = clip_data.get("playbackAccessToken", {})
+            sig = token.get("signature")
+            val = token.get("value")
+            qualities = clip_data.get("videoQualities", [])
+            if not qualities or not sig or not val:
+                return None
+            best = qualities[0]
+            src = best.get("sourceURL")
+            if not src:
+                return None
+            return f"{src}?sig={sig}&token={urllib.parse.quote(val)}"
+        except Exception:
+            return None
 
 
 @router.get("/channels/{channel_id}/clips", response_model=list[ClipResponse])
@@ -110,6 +160,87 @@ async def refresh_clip_status(
                     await db.refresh(clip)
 
     return clip
+
+
+@router.get("/clips/{clip_id}/download")
+async def download_clip_video(
+    clip_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    """Download the clip MP4 video directly with high quality from Twitch CDN."""
+    stmt = select(Clip).where(Clip.id == clip_id)
+    res = await db.execute(stmt)
+    clip = res.scalar_one_or_none()
+    if not clip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Clip not found")
+
+    if not clip.twitch_clip_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Este clip no tiene un ID de Twitch asociado para descarga directa.",
+        )
+
+    mp4_url = await resolve_twitch_clip_mp4(clip.twitch_clip_id)
+    if not mp4_url:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No se pudo obtener el enlace MP4 de Twitch. El clip puede estar codificándose o no disponible.",
+        )
+
+    clean_name = re.sub(r"[^\w\s-]", "", clip.title)
+    clean_name = re.sub(r"[-\s]+", "_", clean_name).strip("-_")
+    ascii_name = clean_name.encode("ascii", "ignore").decode("ascii") or "twitch_clip"
+    filename = f"{ascii_name[:40]}.mp4"
+
+    client = httpx.AsyncClient(timeout=60.0)
+    req = client.build_request("GET", mp4_url)
+    resp = await client.send(req, stream=True)
+
+    async def file_iterator():
+        try:
+            async for chunk in resp.aiter_bytes(chunk_size=65536):
+                yield chunk
+        finally:
+            await resp.aclose()
+            await client.aclose()
+
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Content-Type": "video/mp4",
+    }
+    if "content-length" in resp.headers:
+        headers["Content-Length"] = resp.headers["content-length"]
+
+    return StreamingResponse(file_iterator(), headers=headers, media_type="video/mp4")
+
+
+@router.get("/clips/{clip_id}/download-url")
+async def get_clip_download_url(
+    clip_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Retrieve direct MP4 CDN URL for external players or custom download managers."""
+    stmt = select(Clip).where(Clip.id == clip_id)
+    res = await db.execute(stmt)
+    clip = res.scalar_one_or_none()
+    if not clip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Clip not found")
+
+    if not clip.twitch_clip_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El clip no tiene un ID de Twitch asociado.",
+        )
+
+    mp4_url = await resolve_twitch_clip_mp4(clip.twitch_clip_id)
+    if not mp4_url:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No se pudo resolver la URL directa del MP4 en Twitch.",
+        )
+
+    safe_title = re.sub(r'[\\/*?:"<>|]', "", clip.title).replace(" ", "_")[:50]
+    return {"download_url": mp4_url, "filename": f"{safe_title}.mp4"}
 
 
 @router.post(
