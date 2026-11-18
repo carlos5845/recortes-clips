@@ -91,6 +91,52 @@ class TwitchService:
 
         return res.json()  # type: ignore[no-any-return]
 
+    async def get_valid_token_for_account(
+        self, account: Any, db: Any, force_refresh: bool = False
+    ) -> str:
+        """
+        Return a valid access token for the given TwitchAccount.
+        If the token is expired or within 5 minutes of expiring (or force_refresh=True),
+        refresh it automatically via Twitch OAuth and persist the new credentials to the DB.
+        """
+        from datetime import UTC, datetime, timedelta
+        from app.core.security import decrypt_token, encrypt_token
+
+        now = datetime.now(UTC)
+        is_expired = force_refresh
+        if not is_expired:
+            try:
+                token_expires_at = account.token_expires_at
+                if token_expires_at.tzinfo is None:
+                    token_expires_at = token_expires_at.replace(tzinfo=UTC)
+                is_expired = token_expires_at <= now + timedelta(minutes=5)
+            except Exception:
+                is_expired = True
+
+        if not is_expired:
+            try:
+                return decrypt_token(account.access_token_enc)
+            except Exception:
+                is_expired = True
+
+        try:
+            refresh_token = decrypt_token(account.refresh_token_enc)
+            tokens = await self.refresh_access_token(refresh_token)
+            new_access_token = tokens["access_token"]
+            account.access_token_enc = encrypt_token(new_access_token)
+            if "refresh_token" in tokens and tokens["refresh_token"]:
+                account.refresh_token_enc = encrypt_token(tokens["refresh_token"])
+            expires_in = tokens.get("expires_in", 14400)
+            account.token_expires_at = now + timedelta(seconds=expires_in)
+            await db.commit()
+            await db.refresh(account)
+            logger.info("twitch_token_refreshed_successfully", account_id=str(account.id))
+            return new_access_token
+        except Exception as exc:
+            logger.error("twitch_token_refresh_failed", account_id=str(account.id), error=str(exc))
+            # Fallback to current token in case of transient refresh issue
+            return decrypt_token(account.access_token_enc)
+
     async def revoke_token(self, token: str) -> bool:
         """Revoke an active access or refresh token."""
         client = await self._get_client()
@@ -156,17 +202,18 @@ class TwitchService:
     async def get_stream_info(
         self, broadcaster_id: str, access_token: str
     ) -> dict[str, Any] | None:
-        """Fetch live stream status. Returns None if the channel is currently offline."""
+        """Fetch live stream status. Accepts either numeric user_id or username login. Returns None if offline."""
         client = await self._get_client()
         headers = {
             "Client-Id": self.settings.twitch_client_id,
             "Authorization": f"Bearer {access_token}",
         }
+        param_key = "user_id" if str(broadcaster_id).isdigit() else "user_login"
         try:
             res = await client.get(
                 f"{TWITCH_HELIX_BASE}/streams",
                 headers=headers,
-                params={"user_id": broadcaster_id},
+                params={param_key: broadcaster_id},
             )
         except Exception as exc:
             raise TwitchAPIError(f"Network error fetching stream info: {exc}") from exc

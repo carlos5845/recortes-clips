@@ -15,6 +15,7 @@ from app.core.security import decrypt_token
 from app.models.clips import Clip
 from app.models.moments import DetectedMoment
 from app.models.twitch import Channel, Stream, TwitchAccount
+from app.services.twitch_service import TwitchService
 
 logger = logging.getLogger(__name__)
 
@@ -100,9 +101,12 @@ class ClipGenerator:
                 acc = latest_acc_res.scalar_one_or_none()
             if acc:
                 try:
-                    resolved_token = decrypt_token(acc.access_token_enc)
+                    resolved_token = await TwitchService().get_valid_token_for_account(acc, db)
                 except Exception:
-                    resolved_token = None
+                    try:
+                        resolved_token = decrypt_token(acc.access_token_enc)
+                    except Exception:
+                        resolved_token = None
 
         # 3. Call Twitch Helix API or generate clip record
         clip_data: dict[str, Any] = {}

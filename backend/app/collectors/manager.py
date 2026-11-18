@@ -126,7 +126,7 @@ class ChatIngestionManager:
 
             for chan, acc in rows:
                 try:
-                    access_token = decrypt_token(acc.access_token_enc)
+                    access_token = await self.twitch_service.get_valid_token_for_account(acc, db)
                     await self.twitch_service.create_chat_eventsub_subscription(
                         session_id=session_id,
                         broadcaster_user_id=chan.twitch_channel_id,
@@ -215,18 +215,96 @@ class ChatIngestionManager:
             await asyncio.sleep(1.0)
             await self.flush_buffer()
 
+    async def sync_monitored_streams(self) -> None:
+        """Background sync of live stream status and viewer counts from Twitch Helix."""
+        sessionmaker = get_sessionmaker()
+        async with sessionmaker() as db:
+            acc_stmt = select(TwitchAccount).order_by(TwitchAccount.created_at.desc()).limit(1)
+            acc_res = await db.execute(acc_stmt)
+            account = acc_res.scalar_one_or_none()
+            if not account:
+                return
+
+            try:
+                token = await self.twitch_service.get_valid_token_for_account(account, db)
+            except Exception:
+                return
+
+            chan_stmt = select(Channel).where(Channel.is_monitored.is_(True))
+            chan_res = await db.execute(chan_stmt)
+            channels = chan_res.scalars().all()
+
+            now = datetime.now(UTC)
+            for chan in channels:
+                try:
+                    stream_data = await self.twitch_service.get_stream_info(chan.twitch_channel_id, token)
+                    if stream_data:
+                        twitch_stream_id = stream_data["id"]
+                        started_at = datetime.fromisoformat(stream_data["started_at"].replace("Z", "+00:00"))
+                        if stream_data.get("title"):
+                            chan.title = stream_data["title"]
+                        if stream_data.get("game_name"):
+                            chan.game_name = stream_data["game_name"]
+                        if stream_data.get("game_id"):
+                            chan.game_id = stream_data["game_id"]
+
+                        st_stmt = select(Stream).where(Stream.twitch_stream_id == twitch_stream_id)
+                        st_res = await db.execute(st_stmt)
+                        stream = st_res.scalar_one_or_none()
+                        if stream:
+                            stream.title = stream_data.get("title", stream.title)
+                            stream.viewer_count = stream_data.get("viewer_count", stream.viewer_count)
+                            stream.game_id = stream_data.get("game_id", stream.game_id)
+                            stream.game_name = stream_data.get("game_name", stream.game_name)
+                            stream.is_live = True
+                        else:
+                            stream = Stream(
+                                channel_id=chan.id,
+                                twitch_stream_id=twitch_stream_id,
+                                title=stream_data.get("title", "Live Stream"),
+                                game_id=stream_data.get("game_id"),
+                                game_name=stream_data.get("game_name"),
+                                type=stream_data.get("type", "live"),
+                                viewer_count=stream_data.get("viewer_count", 0),
+                                started_at=started_at,
+                                is_live=True,
+                            )
+                            db.add(stream)
+                        await db.flush()
+                        self._channel_cache[chan.twitch_channel_id] = (chan.id, stream.id)
+                    else:
+                        ended_stmt = select(Stream).where(Stream.channel_id == chan.id, Stream.is_live.is_(True))
+                        ended_res = await db.execute(ended_stmt)
+                        for st in ended_res.scalars().all():
+                            st.is_live = False
+                            st.ended_at = now
+                        self._channel_cache[chan.twitch_channel_id] = (chan.id, None)
+                except Exception as exc:
+                    logger.debug("sync_channel_stream_failed", channel=chan.broadcaster_login, error=str(exc))
+
+            await db.commit()
+
     async def _periodic_detection(self) -> None:
-        """Periodically scan recent chat, compute metrics, and detect viral moments."""
+        """Periodically scan recent chat, compute metrics, sync streams, and detect viral moments."""
         from app.detectors.moment_detector import MomentDetector
         from app.processors.window_aggregator import WindowAggregator
 
         aggregator = WindowAggregator()
         detector = MomentDetector()
 
-        # Wait initial 15s to let messages accumulate
-        await asyncio.sleep(15.0)
+        # Wait initial 5s to let collector establish connections
+        await asyncio.sleep(5.0)
 
+        cycle_count = 0
         while self.status == "running":
+            cycle_count += 1
+            # Sync live streams every ~60 seconds (every 3 cycles of 20s)
+            if cycle_count % 3 == 1:
+                try:
+                    await self.sync_monitored_streams()
+                except Exception as stream_err:
+                    logger.debug("periodic_stream_sync_cycle_error", error=str(stream_err))
+
             try:
                 now = datetime.now(UTC)
                 start_time = now - timedelta(minutes=5)

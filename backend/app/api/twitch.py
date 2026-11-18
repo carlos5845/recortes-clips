@@ -238,12 +238,19 @@ async def add_channel(
             detail="Se requiere cuenta conectada para consultar la API de Twitch",
         )
 
-    access_token = decrypt_token(account.access_token_enc)
+    access_token = await service.get_valid_token_for_account(account, db)
 
     try:
         user_data = await service.get_user_by_login(clean_login, access_token)
     except TwitchAPIError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        if exc.status_code == 401:
+            try:
+                access_token = await service.get_valid_token_for_account(account, db, force_refresh=True)
+                user_data = await service.get_user_by_login(clean_login, access_token)
+            except Exception as retry_exc:
+                raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(retry_exc)) from retry_exc
+        else:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
     if not user_data:
         raise HTTPException(
@@ -256,7 +263,10 @@ async def add_channel(
     broadcaster_login = user_data["login"]
 
     # Fetch channel metadata
-    channel_data = await service.get_channel_info(twitch_user_id, access_token)
+    try:
+        channel_data = await service.get_channel_info(twitch_user_id, access_token)
+    except Exception:
+        channel_data = None
 
     # Upsert Channel
     chan_stmt = select(Channel).where(Channel.twitch_channel_id == twitch_user_id)
@@ -388,22 +398,45 @@ async def get_channel_stream_status(
     if not channel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
 
-    # Get associated account token
-    acc_stmt = select(TwitchAccount).where(TwitchAccount.id == channel.twitch_account_id)
-    acc_res = await db.execute(acc_stmt)
-    account = acc_res.scalar_one_or_none()
+    # Get associated account token or fall back to any active connected account
+    account = None
+    if channel.twitch_account_id:
+        acc_stmt = select(TwitchAccount).where(TwitchAccount.id == channel.twitch_account_id)
+        acc_res = await db.execute(acc_stmt)
+        account = acc_res.scalar_one_or_none()
     if not account:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No connected account for channel",
-        )
+        acc_stmt = select(TwitchAccount).order_by(TwitchAccount.created_at.desc()).limit(1)
+        acc_res = await db.execute(acc_stmt)
+        account = acc_res.scalar_one_or_none()
 
-    access_token = decrypt_token(account.access_token_enc)
+    if not account:
+        # Fallback to current DB live stream status
+        st_stmt = select(Stream).where(Stream.channel_id == channel.id, Stream.is_live.is_(True)).limit(1)
+        st_res = await db.execute(st_stmt)
+        stream = st_res.scalar_one_or_none()
+        return StreamResponse.model_validate(stream) if stream else None
+
+    access_token = await service.get_valid_token_for_account(account, db)
 
     try:
         stream_data = await service.get_stream_info(channel.twitch_channel_id, access_token)
     except TwitchAPIError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        if exc.status_code == 401:
+            try:
+                access_token = await service.get_valid_token_for_account(account, db, force_refresh=True)
+                stream_data = await service.get_stream_info(channel.twitch_channel_id, access_token)
+            except Exception as retry_exc:
+                logger.warning("twitch_stream_status_retry_failed", channel=channel.broadcaster_login, error=str(retry_exc))
+                st_stmt = select(Stream).where(Stream.channel_id == channel.id, Stream.is_live.is_(True)).limit(1)
+                st_res = await db.execute(st_stmt)
+                stream = st_res.scalar_one_or_none()
+                return StreamResponse.model_validate(stream) if stream else None
+        else:
+            logger.warning("twitch_stream_status_api_failed", channel=channel.broadcaster_login, error=str(exc))
+            st_stmt = select(Stream).where(Stream.channel_id == channel.id, Stream.is_live.is_(True)).limit(1)
+            st_res = await db.execute(st_stmt)
+            stream = st_res.scalar_one_or_none()
+            return StreamResponse.model_validate(stream) if stream else None
 
     if not stream_data:
         # Mark active streams as ended
@@ -420,6 +453,14 @@ async def get_channel_stream_status(
 
     twitch_stream_id = stream_data["id"]
     started_at = datetime.fromisoformat(stream_data["started_at"].replace("Z", "+00:00"))
+
+    # Update channel's title and category with latest live info
+    if stream_data.get("title"):
+        channel.title = stream_data["title"]
+    if stream_data.get("game_name"):
+        channel.game_name = stream_data["game_name"]
+    if stream_data.get("game_id"):
+        channel.game_id = stream_data["game_id"]
 
     # Upsert stream
     st_stmt = select(Stream).where(Stream.twitch_stream_id == twitch_stream_id)
