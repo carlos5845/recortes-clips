@@ -173,7 +173,7 @@ export function refreshClipStatus(clipId: string): Promise<Clip> {
 
 export function createClipFromMoment(
   momentId: string,
-  options?: { customTitle?: string; leadSeconds?: number; tailSeconds?: number }
+  options?: { customTitle?: string; leadSeconds?: number; tailSeconds?: number; force?: boolean }
 ): Promise<Clip> {
   return apiFetch<Clip>(`/api/v1/moments/${momentId}/create-clip`, {
     method: "POST",
@@ -182,6 +182,7 @@ export function createClipFromMoment(
       custom_title: options?.customTitle,
       lead_seconds: options?.leadSeconds ?? 15,
       tail_seconds: options?.tailSeconds ?? 20,
+      force: options?.force ?? false,
     }),
   });
 }

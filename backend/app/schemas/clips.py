@@ -33,6 +33,7 @@ class CreateClipRequest(BaseModel):
     custom_title: str | None = None
     lead_seconds: int = 15
     tail_seconds: int = 20
+    force: bool = False
 
 
 class BatchClipRequest(BaseModel):

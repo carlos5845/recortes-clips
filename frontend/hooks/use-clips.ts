@@ -37,15 +37,17 @@ export function useCreateClip() {
       customTitle?: string;
       leadSeconds?: number;
       tailSeconds?: number;
+      force?: boolean;
     }) =>
       createClipFromMoment(args.momentId, {
         customTitle: args.customTitle,
         leadSeconds: args.leadSeconds,
         tailSeconds: args.tailSeconds,
+        force: args.force,
       }),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["channel-clips", variables.channelId] });
-      queryClient.invalidateQueries({ queryKey: ["channel-moments", variables.channelId] });
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["channel-clips"] });
+      queryClient.invalidateQueries({ queryKey: ["channel-moments"] });
     },
   });
 }

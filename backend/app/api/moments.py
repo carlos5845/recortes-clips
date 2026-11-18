@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 from app.core.db import get_db
 from app.detectors.config import load_engine_config
 from app.detectors.moment_detector import MomentDetector
+from app.models.clips import Clip
 from app.models.moments import DetectedMoment
 from app.models.twitch import Channel
 from app.schemas.moments import DetectedMomentResponse
@@ -42,7 +43,29 @@ async def list_channel_moments(
     )
     res = await db.execute(stmt)
     moments = res.scalars().all()
-    return [DetectedMomentResponse.model_validate(m) for m in moments]
+
+    # Pre-fetch any existing clips for these moments
+    moment_ids = [m.id for m in moments]
+    clip_map: dict[uuid.UUID, Clip] = {}
+    if moment_ids:
+        clip_stmt = select(Clip).where(Clip.moment_id.in_(moment_ids))
+        clip_res = await db.execute(clip_stmt)
+        for c in clip_res.scalars().all():
+            if c.moment_id:
+                clip_map[c.moment_id] = c
+
+    response_items: list[DetectedMomentResponse] = []
+    for m in moments:
+        item = DetectedMomentResponse.model_validate(m)
+        associated_clip = clip_map.get(m.id)
+        if associated_clip:
+            item.has_clip = True
+            item.clip_id = associated_clip.id
+            item.clip_url = associated_clip.url
+            item.status = "clipped"
+        response_items.append(item)
+
+    return response_items
 
 
 @router.get("/moments/{moment_id}", response_model=DetectedMomentResponse)
@@ -60,7 +83,17 @@ async def get_moment_detail(
     moment = res.scalar_one_or_none()
     if not moment:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Moment not found")
-    return DetectedMomentResponse.model_validate(moment)
+
+    item = DetectedMomentResponse.model_validate(moment)
+    clip_res = await db.execute(select(Clip).where(Clip.moment_id == moment.id))
+    associated_clip = clip_res.scalar_one_or_none()
+    if associated_clip:
+        item.has_clip = True
+        item.clip_id = associated_clip.id
+        item.clip_url = associated_clip.url
+        item.status = "clipped"
+
+    return item
 
 
 @router.post(

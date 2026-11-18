@@ -25,11 +25,11 @@ async def list_channel_clips(
     limit: int = 50,
     db: AsyncSession = Depends(get_db),
 ) -> list[Clip]:
-    """Retrieve all clips generated for a channel."""
+    """Retrieve all clips generated for a channel, most recently updated/created first."""
     stmt = (
         select(Clip)
         .where(Clip.channel_id == channel_id)
-        .order_by(desc(Clip.created_at))
+        .order_by(desc(Clip.updated_at), desc(Clip.created_at))
         .limit(limit)
     )
     result = await db.execute(stmt)
@@ -132,6 +132,7 @@ async def create_clip_from_moment(
             custom_title=req.custom_title,
             lead_seconds=req.lead_seconds,
             tail_seconds=req.tail_seconds,
+            force=req.force,
         )
         return clip
     except ValueError as exc:

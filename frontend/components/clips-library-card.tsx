@@ -205,7 +205,7 @@ export function ClipsLibraryCard({
   const [internalChannelId, setInternalChannelId] = useState<string | null>(null);
 
   const activeChannelId =
-    propActiveChannelId !== undefined
+    propActiveChannelId !== undefined && propActiveChannelId !== null
       ? propActiveChannelId
       : internalChannelId || (channels && channels.length > 0 ? channels[0].id : null);
 

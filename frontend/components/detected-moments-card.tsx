@@ -48,7 +48,7 @@ function MomentCardItem({
 }: {
   moment: DetectedMoment;
   channelId: string;
-  onGenerateClip: (momentId: string, channelId: string) => void;
+  onGenerateClip: (momentId: string, channelId: string, force?: boolean) => void;
   isGeneratingClip: boolean;
 }) {
   const [showSamples, setShowSamples] = useState(false);
@@ -62,6 +62,7 @@ function MomentCardItem({
   const durationMinSec = `${moment.duration_seconds}s`;
   const primaryMeta = getCategoryInfo(moment.primary_category);
   const secondaryMeta = moment.secondary_category ? getCategoryInfo(moment.secondary_category) : null;
+  const hasClip = Boolean(moment.has_clip || moment.status === "clipped");
 
   return (
     <div className="flex flex-col gap-2.5 p-3.5 rounded-lg border bg-card/60 hover:bg-accent/40 transition-colors">
@@ -82,6 +83,11 @@ function MomentCardItem({
           {secondaryMeta && (
             <Badge variant="outline" className="text-[10px] bg-muted/60 text-muted-foreground border-border">
               +{secondaryMeta.icon} {secondaryMeta.label}
+            </Badge>
+          )}
+          {hasClip && (
+            <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 font-semibold">
+              🎬 Clip Creado
             </Badge>
           )}
         </div>
@@ -209,17 +215,44 @@ function MomentCardItem({
       )}
 
       {/* Actions */}
-      <div className="pt-1 flex justify-end">
-        <Button
-          size="sm"
-          variant="default"
-          className="text-xs h-7 gap-1 bg-purple-600 hover:bg-purple-700 text-white"
-          disabled={isGeneratingClip}
-          onClick={() => onGenerateClip(moment.id, channelId)}
-        >
-          <span>✂️</span>
-          <span>{isGeneratingClip ? "Generando..." : "Crear Clip"}</span>
-        </Button>
+      <div className="pt-1 flex justify-end items-center gap-2">
+        {hasClip ? (
+          <>
+            {moment.clip_url && (
+              <a
+                href={moment.clip_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs h-7 px-2.5 rounded-md gap-1 bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center font-medium transition-colors"
+              >
+                <span>▶️</span>
+                <span>Ver Clip Creado</span>
+              </a>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isGeneratingClip}
+              className="text-[11px] h-7 px-2 border-border/60 hover:bg-muted"
+              onClick={() => onGenerateClip(moment.id, channelId, true)}
+              title="Volver a generar o actualizar este clip en la biblioteca"
+            >
+              <span>🔄</span>
+              <span>{isGeneratingClip ? "..." : "Re-crear"}</span>
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="sm"
+            variant="default"
+            className="text-xs h-7 gap-1 bg-purple-600 hover:bg-purple-700 text-white"
+            disabled={isGeneratingClip}
+            onClick={() => onGenerateClip(moment.id, channelId, false)}
+          >
+            <span>✂️</span>
+            <span>{isGeneratingClip ? "Generando..." : "Crear Clip"}</span>
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -236,7 +269,7 @@ export function DetectedMomentsCard({
   const [internalChannelId, setInternalChannelId] = useState<string | null>(null);
 
   const activeChannelId =
-    propActiveChannelId !== undefined
+    propActiveChannelId !== undefined && propActiveChannelId !== null
       ? propActiveChannelId
       : internalChannelId || (channels && channels.length > 0 ? channels[0].id : null);
 
@@ -257,7 +290,7 @@ export function DetectedMomentsCard({
     detectMutation.mutate({ channelId: activeChannelId, minutesBack: 60 });
   };
 
-  const handleGenerateClip = (momentId: string, channelId: string) => {
+  const handleGenerateClip = (momentId: string, channelId: string, force: boolean = false) => {
     let lead = 20;
     let tail = 30;
     if (clipDurationPreset === 30) {
@@ -272,6 +305,7 @@ export function DetectedMomentsCard({
       channelId,
       leadSeconds: lead,
       tailSeconds: tail,
+      force,
     });
   };
 

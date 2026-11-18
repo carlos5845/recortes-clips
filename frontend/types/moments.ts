@@ -32,4 +32,7 @@ export interface DetectedMoment {
   sample_messages?: Array<{ user: string; text: string; color?: string | null; sent_at: string }> | null;
   score: MomentScore | null;
   created_at: string;
+  has_clip?: boolean;
+  clip_id?: string | null;
+  clip_url?: string | null;
 }

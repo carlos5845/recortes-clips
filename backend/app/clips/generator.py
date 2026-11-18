@@ -49,6 +49,7 @@ class ClipGenerator:
         custom_title: str | None = None,
         lead_seconds: int = 15,
         tail_seconds: int = 20,
+        force: bool = False,
     ) -> Clip:
         # 1. Fetch moment with channel & stream
         res = await db.execute(select(DetectedMoment).where(DetectedMoment.id == moment_id))
@@ -60,7 +61,16 @@ class ClipGenerator:
         existing_clip_res = await db.execute(select(Clip).where(Clip.moment_id == moment_id))
         existing_clip = existing_clip_res.scalar_one_or_none()
         if existing_clip:
-            return existing_clip
+            if force:
+                await db.delete(existing_clip)
+                await db.commit()
+            else:
+                # Refresh updated_at timestamp so it appears at top of library
+                existing_clip.updated_at = datetime.now(UTC)
+                moment.status = "clipped"
+                await db.commit()
+                await db.refresh(existing_clip)
+                return existing_clip
 
         # Fetch channel
         channel_res = await db.execute(select(Channel).where(Channel.id == moment.channel_id))
@@ -162,6 +172,7 @@ class ClipGenerator:
             updated_at=now_dt,
         )
 
+        moment.status = "clipped"
         db.add(clip)
         await db.commit()
         await db.refresh(clip)

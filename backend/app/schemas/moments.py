@@ -42,3 +42,6 @@ class DetectedMomentResponse(BaseModel):
     sample_messages: list[dict] | None = None
     score: MomentScoreResponse | None = None
     created_at: datetime
+    has_clip: bool = False
+    clip_id: uuid.UUID | None = None
+    clip_url: str | None = None
