@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -44,6 +44,10 @@ class ChatMetric(Base, TimestampMixin):
     clip_request_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     emote_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     cheer_bits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    shock_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    avg_intensity: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    reaction_ratio: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    top_keywords: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     baseline_mean: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     baseline_std: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)

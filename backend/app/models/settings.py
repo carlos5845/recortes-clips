@@ -19,3 +19,6 @@ class SystemSetting(Base, TimestampMixin):
     tail_seconds: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
     auto_generate_clips: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     cooldown_seconds: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    min_unique_chatters: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    min_messages_per_window: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    emotion_burst_ratio: Mapped[float] = mapped_column(Float, default=0.45, nullable=False)

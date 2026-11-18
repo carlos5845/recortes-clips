@@ -104,6 +104,12 @@ async def update_settings_endpoint(
         settings.auto_generate_clips = payload.auto_generate_clips
     if payload.cooldown_seconds is not None:
         settings.cooldown_seconds = payload.cooldown_seconds
+    if payload.min_unique_chatters is not None:
+        settings.min_unique_chatters = payload.min_unique_chatters
+    if payload.min_messages_per_window is not None:
+        settings.min_messages_per_window = payload.min_messages_per_window
+    if payload.emotion_burst_ratio is not None:
+        settings.emotion_burst_ratio = payload.emotion_burst_ratio
 
     await db.commit()
     await db.refresh(settings)

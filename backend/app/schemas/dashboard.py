@@ -21,6 +21,9 @@ class SystemSettingsResponse(BaseModel):
     tail_seconds: int
     auto_generate_clips: bool
     cooldown_seconds: int
+    min_unique_chatters: int = 3
+    min_messages_per_window: int = 5
+    emotion_burst_ratio: float = 0.45
 
 
 class UpdateSystemSettingsRequest(BaseModel):
@@ -31,3 +34,6 @@ class UpdateSystemSettingsRequest(BaseModel):
     tail_seconds: int | None = None
     auto_generate_clips: bool | None = None
     cooldown_seconds: int | None = None
+    min_unique_chatters: int | None = None
+    min_messages_per_window: int | None = None
+    emotion_burst_ratio: float | None = None

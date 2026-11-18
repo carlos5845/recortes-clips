@@ -286,11 +286,11 @@ class ChatIngestionManager:
 
     async def _periodic_detection(self) -> None:
         """Periodically scan recent chat, compute metrics, sync streams, and detect viral moments."""
+        from app.detectors.config import load_engine_config
         from app.detectors.moment_detector import MomentDetector
         from app.processors.window_aggregator import WindowAggregator
-
-        aggregator = WindowAggregator()
-        detector = MomentDetector()
+        from app.clips.generator import ClipGenerator
+        from app.models.clips import Clip
 
         # Wait initial 5s to let collector establish connections
         await asyncio.sleep(5.0)
@@ -311,6 +311,10 @@ class ChatIngestionManager:
                 sessionmaker = get_sessionmaker()
 
                 async with sessionmaker() as db:
+                    cfg = await load_engine_config(db)
+                    aggregator = WindowAggregator(config=cfg)
+                    detector = MomentDetector(config=cfg, lookback_minutes=15)
+
                     chan_ids = list({cid for cid, _ in self._channel_cache.values()})
                     for cid in chan_ids:
                         try:
@@ -320,7 +324,29 @@ class ChatIngestionManager:
                                 end_time=now,
                                 db=db,
                             )
-                            await detector.detect_moments(channel_id=cid, db=db)
+                            moments = await detector.detect_moments(channel_id=cid, db=db)
+
+                            # Auto-generate clips for high-VMS moments if enabled
+                            if cfg.auto_generate_clips and moments:
+                                clip_gen = ClipGenerator()
+                                for m in moments:
+                                    if m.score and m.score.vms_score >= cfg.min_vms_score:
+                                        existing_clip = (
+                                            await db.execute(
+                                                select(Clip).where(Clip.moment_id == m.id)
+                                            )
+                                        ).scalar_one_or_none()
+                                        if not existing_clip:
+                                            try:
+                                                await clip_gen.create_clip_for_moment(
+                                                    db=db,
+                                                    moment_id=m.id,
+                                                    lead_seconds=cfg.lead_seconds,
+                                                    tail_seconds=cfg.tail_seconds,
+                                                )
+                                                logger.info("auto_clip_generated_for_moment", moment_id=str(m.id))
+                                            except Exception as clip_err:
+                                                logger.warning("auto_clip_failed", moment_id=str(m.id), error=str(clip_err))
                         except Exception as exc:
                             logger.debug(
                                 "auto_detect_channel_failed",

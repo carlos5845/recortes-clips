@@ -38,6 +38,27 @@ def test_detect_clip_request() -> None:
     assert res2.has_clip_request is True
 
 
+def test_detect_shock() -> None:
+    res1 = analyze_message_reactions("WTF QUE ACABA DE PASAR?!")
+    assert res1.has_shock is True
+    assert res1.intensity > 0.4
+    assert "wtf" in res1.keywords
+
+    res2 = analyze_message_reactions("omg no puede ser 😱😱")
+    assert res2.has_shock is True
+
+    res3 = analyze_message_reactions("monkaS", emotes=[{"text": "monkaS", "id": "999"}])
+    assert res3.has_shock is True
+
+
+def test_intensity_and_keywords() -> None:
+    res = analyze_message_reactions("JAJAJAJAJAJAJA QUE LOCOOOO!!!!!! 😂😂😂")
+    assert res.has_laugh is True
+    assert res.intensity >= 0.5
+    assert res.laugh_weight >= 3
+    assert "jaja" in res.keywords
+
+
 def test_neutral_message() -> None:
     res = analyze_message_reactions("hello chat what game is this?")
     assert res.has_laugh is False

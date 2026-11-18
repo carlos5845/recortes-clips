@@ -19,9 +19,17 @@ export interface DetectedMoment {
   total_messages: number;
   unique_users: number;
   peak_mps: number;
+  peak_z_score?: number;
   primary_category: string;
+  secondary_category?: string | null;
   summary_label: string | null;
   status: string;
+  laugh_count?: number;
+  hype_count?: number;
+  shock_count?: number;
+  clip_request_count?: number;
+  top_keywords?: string[] | null;
+  sample_messages?: Array<{ user: string; text: string; color?: string | null; sent_at: string }> | null;
   score: MomentScore | null;
   created_at: string;
 }

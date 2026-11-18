@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.db import get_db
+from app.detectors.config import load_engine_config
 from app.detectors.moment_detector import MomentDetector
 from app.models.moments import DetectedMoment
 from app.models.twitch import Channel
@@ -69,8 +70,8 @@ async def get_moment_detail(
 )
 async def trigger_moment_detection(
     channel_id: uuid.UUID,
+    minutes_back: Annotated[int, Query(ge=1, le=240)] = 60,
     db: AsyncSession = Depends(get_db),
-    detector: MomentDetector = Depends(get_detector),
 ) -> list[DetectedMomentResponse]:
     """Scan recent metric windows, cluster anomalies, and compute VMS for newly detected moments."""
     chan_stmt = select(Channel).where(Channel.id == channel_id)
@@ -80,9 +81,11 @@ async def trigger_moment_detection(
 
     from app.processors.window_aggregator import WindowAggregator
 
+    cfg = await load_engine_config(db)
     now = datetime.now(UTC)
-    start_time = now - timedelta(minutes=15)
-    aggregator = WindowAggregator()
+    start_time = now - timedelta(minutes=minutes_back)
+
+    aggregator = WindowAggregator(config=cfg)
     await aggregator.compute_range(
         channel_id=channel_id,
         start_time=start_time,
@@ -90,6 +93,7 @@ async def trigger_moment_detection(
         db=db,
     )
 
+    detector = MomentDetector(config=cfg, lookback_minutes=minutes_back)
     detected = await detector.detect_moments(channel_id=channel_id, db=db)
     # Re-fetch with loaded score relationship
     if not detected:

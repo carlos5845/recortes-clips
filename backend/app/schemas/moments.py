@@ -29,8 +29,16 @@ class DetectedMomentResponse(BaseModel):
     total_messages: int
     unique_users: int
     peak_mps: float
+    peak_z_score: float = 0.0
     primary_category: str
+    secondary_category: str | None = None
     summary_label: str | None = None
     status: str
+    laugh_count: int = 0
+    hype_count: int = 0
+    shock_count: int = 0
+    clip_request_count: int = 0
+    top_keywords: list[str] | None = None
+    sample_messages: list[dict] | None = None
     score: MomentScoreResponse | None = None
     created_at: datetime

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Uuid
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -40,8 +40,17 @@ class DetectedMoment(Base, TimestampMixin):
     peak_mps: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
 
     primary_category: Mapped[str] = mapped_column(String(50), default="highlight", nullable=False)
+    secondary_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
     summary_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(50), default="detected", nullable=False)
+
+    laugh_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    hype_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    shock_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    clip_request_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    peak_z_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    top_keywords: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    sample_messages: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     channel: Mapped["Channel"] = relationship("Channel")
     stream: Mapped["Stream | None"] = relationship("Stream")

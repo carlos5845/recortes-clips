@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
+from app.detectors.config import load_engine_config
 from app.models.twitch import Channel
 from app.processors.window_aggregator import WindowAggregator
 from app.schemas.metrics import ChatMetricResponse, ComputeMetricsRequest
@@ -75,7 +76,8 @@ async def compute_channel_metrics(
     now = datetime.now(UTC)
     start_time = now - timedelta(minutes=payload.minutes_back)
 
-    aggregator = WindowAggregator(window_size_seconds=payload.window_size_seconds)
+    cfg = await load_engine_config(db)
+    aggregator = WindowAggregator(window_size_seconds=payload.window_size_seconds, config=cfg)
     metrics = await aggregator.compute_range(
         channel_id=channel_id,
         start_time=start_time,

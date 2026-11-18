@@ -16,4 +16,7 @@ export interface SystemSettings {
   tail_seconds: number;
   auto_generate_clips: boolean;
   cooldown_seconds: number;
+  min_unique_chatters?: number;
+  min_messages_per_window?: number;
+  emotion_burst_ratio?: number;
 }

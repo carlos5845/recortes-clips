@@ -30,21 +30,33 @@ function AnomalyBadge({ metric }: { metric: ChatMetric }) {
     second: "2-digit",
   });
 
+  const intensityPct = Math.round((metric.avg_intensity ?? 0) * 100);
+
   return (
-    <div className="flex items-center justify-between p-2 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs">
-      <div className="flex items-center gap-2">
+    <div className="flex items-center justify-between p-2 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs hover:bg-amber-500/15 transition-colors">
+      <div className="flex items-center gap-2 flex-wrap">
         <span className="font-mono font-bold text-amber-600 dark:text-amber-400">⏱️ {time}</span>
         <span>
           <strong>{metric.message_count}</strong> msgs ({metric.messages_per_second} msg/s)
         </span>
-        <Badge variant="secondary" className="text-[10px] bg-amber-200/50 dark:bg-amber-900/40">
+        <Badge variant="secondary" className="text-[10px] bg-amber-200/50 dark:bg-amber-900/40 font-mono">
           Z: +{metric.z_score}σ
         </Badge>
+        {intensityPct > 30 && (
+          <Badge variant="outline" className="text-[10px] text-purple-400 border-purple-500/30">
+            ⚡ {intensityPct}% intensidad
+          </Badge>
+        )}
       </div>
-      <div className="flex items-center gap-2 text-muted-foreground">
-        {metric.laugh_count > 0 && <span>😂 {metric.laugh_count}</span>}
-        {metric.hype_count > 0 && <span>🔥 {metric.hype_count}</span>}
-        {metric.clip_request_count > 0 && <span>🎬 {metric.clip_request_count}</span>}
+      <div className="flex items-center gap-2 text-muted-foreground shrink-0 text-xs">
+        {metric.laugh_count > 0 && <span className="font-medium text-amber-500">😂 {metric.laugh_count}</span>}
+        {metric.hype_count > 0 && <span className="font-medium text-red-500">🔥 {metric.hype_count}</span>}
+        {(metric.shock_count ?? 0) > 0 && (
+          <span className="font-medium text-cyan-400">😱 {metric.shock_count}</span>
+        )}
+        {metric.clip_request_count > 0 && (
+          <span className="font-medium text-purple-400">🎬 {metric.clip_request_count}</span>
+        )}
       </div>
     </div>
   );
@@ -86,29 +98,53 @@ export function MetricsChartCard({
       mensajes: m.message_count,
       risas: m.laugh_count,
       hype: m.hype_count,
+      shock: m.shock_count ?? 0,
       mps: m.messages_per_second,
       zScore: m.z_score,
       isAnomaly: m.is_anomaly,
     }));
   }, [metrics]);
 
+  // Aggregate trending keywords across recent windows
+  const trendingKeywords = useMemo(() => {
+    if (!metrics || metrics.length === 0) return [];
+    const counts: Record<string, number> = {};
+    for (const m of metrics) {
+      if (m.top_keywords) {
+        for (const [kw, cnt] of m.top_keywords) {
+          counts[kw] = (counts[kw] || 0) + cnt;
+        }
+      }
+    }
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8);
+  }, [metrics]);
+
   return (
     <Card className="w-full text-left">
       <CardHeader>
         <div className="flex items-center justify-between">
-          <CardTitle className="text-lg">Análisis de Frecuencia y Emociones</CardTitle>
-          <Badge variant="outline" className="text-purple-600 border-purple-500/30">
-            Fase 4 · Motor Estadístico
-          </Badge>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <span>Análisis de Frecuencia y Emociones</span>
+            <Badge variant="outline" className="text-purple-600 border-purple-500/30 text-xs">
+              Motor Estadístico v2
+            </Badge>
+          </CardTitle>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="flex items-center gap-1 text-amber-500 font-semibold">😂 Risas</span>
+            <span className="flex items-center gap-1 text-red-500 font-semibold">🔥 Hype</span>
+            <span className="flex items-center gap-1 text-cyan-400 font-semibold">😱 Sorpresa</span>
+          </div>
         </div>
         <CardDescription>
-          Ventanas temporales deslizantes de 10s con cálculo de media móvil, desviaciones estándar y picos anómalos.
+          Ventanas deslizantes de 10s con Z-Score robusto, detección multiclase de risas, hype y caos, e intensidad de chat.
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="flex flex-col gap-5">
+      <CardContent className="flex flex-col gap-4">
         {/* Actions Bar */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Button
               size="xs"
@@ -116,12 +152,12 @@ export function MetricsChartCard({
               disabled={!activeChannelId || computeMutation.isPending}
               onClick={() => {
                 if (activeChannelId) {
-                  computeMutation.mutate({ channelId: activeChannelId, minutesBack: 5 });
+                  computeMutation.mutate({ channelId: activeChannelId, minutesBack: 15 });
                 }
               }}
               className="text-xs"
             >
-              {computeMutation.isPending ? "Calculando..." : "📊 Recalcular Métricas"}
+              {computeMutation.isPending ? "Analizando..." : "📊 Recalcular Métricas"}
             </Button>
             <span className="text-xs text-muted-foreground">
               {metrics?.length ?? 0} intervalos de 10s analizados
@@ -146,6 +182,20 @@ export function MetricsChartCard({
           )}
         </div>
 
+        {/* Trending Keywords Strip */}
+        {trendingKeywords.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap p-2 rounded-lg bg-muted/40 border text-xs">
+            <span className="text-[11px] font-semibold text-muted-foreground shrink-0">
+              🏷️ Reacciones Frecuentes:
+            </span>
+            {trendingKeywords.map(([kw, count]) => (
+              <Badge key={kw} variant="secondary" className="text-[11px] font-mono px-2 py-0.5">
+                {kw} <span className="opacity-60 ml-1">×{count}</span>
+              </Badge>
+            ))}
+          </div>
+        )}
+
         {/* Recharts Area Chart */}
         <div className="h-64 w-full rounded-lg border bg-card p-2">
           {loadingMetrics ? (
@@ -157,7 +207,7 @@ export function MetricsChartCard({
               <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="colorMsgs" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#9146FF" stopOpacity={0.8} />
+                    <stop offset="5%" stopColor="#9146FF" stopOpacity={0.7} />
                     <stop offset="95%" stopColor="#9146FF" stopOpacity={0.0} />
                   </linearGradient>
                   <linearGradient id="colorLaugh" x1="0" y1="0" x2="0" y2="1">
@@ -167,6 +217,10 @@ export function MetricsChartCard({
                   <linearGradient id="colorHype" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#EF4444" stopOpacity={0.8} />
                     <stop offset="95%" stopColor="#EF4444" stopOpacity={0.0} />
+                  </linearGradient>
+                  <linearGradient id="colorShock" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#06B6D4" stopOpacity={0.8} />
+                    <stop offset="95%" stopColor="#06B6D4" stopOpacity={0.0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
@@ -206,13 +260,21 @@ export function MetricsChartCard({
                   fillOpacity={1}
                   fill="url(#colorHype)"
                 />
+                <Area
+                  type="monotone"
+                  dataKey="shock"
+                  name="Sorpresa 😱"
+                  stroke="#06B6D4"
+                  fillOpacity={1}
+                  fill="url(#colorShock)"
+                />
               </AreaChart>
             </ResponsiveContainer>
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-center p-4">
               <p className="text-xs text-muted-foreground">Aún no hay ventanas estadísticas calculadas.</p>
               <p className="text-[11px] text-zinc-500 mt-1">
-                Haz clic en &quot;Simular Spike&quot; en la tarjeta de chat o pulsa &quot;Recalcular Métricas&quot;.
+                La ingesta está activa; los datos se acumularán automáticamente o puedes pulsar &quot;Recalcular Métricas&quot;.
               </p>
             </div>
           )}
@@ -224,10 +286,10 @@ export function MetricsChartCard({
             <span className="font-semibold text-foreground">
               Picos de Actividad Anómalos ({anomalies?.length ?? 0}):
             </span>
-            <span>Umbral: Z-score &ge; 2.0σ</span>
+            <span>Criterio: Z-Score estadístico o ráfagas emocionales</span>
           </div>
 
-          <div className="max-h-36 overflow-y-auto flex flex-col gap-1.5">
+          <div className="max-h-40 overflow-y-auto flex flex-col gap-1.5">
             {anomalies && anomalies.length > 0 ? (
               anomalies.map((anomaly) => <AnomalyBadge key={anomaly.id} metric={anomaly} />)
             ) : (

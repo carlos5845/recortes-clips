@@ -22,6 +22,10 @@ class ChatMetricResponse(BaseModel):
     clip_request_count: int
     emote_count: int
     cheer_bits: int
+    shock_count: int = 0
+    avg_intensity: float = 0.0
+    reaction_ratio: float = 0.0
+    top_keywords: list | None = None
     baseline_mean: float
     baseline_std: float
     z_score: float

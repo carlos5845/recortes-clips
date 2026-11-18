@@ -14,6 +14,10 @@ export interface ChatMetric {
   clip_request_count: number;
   emote_count: number;
   cheer_bits: number;
+  shock_count?: number;
+  avg_intensity?: number;
+  reaction_ratio?: number;
+  top_keywords?: [string, number][] | null;
   baseline_mean: number;
   baseline_std: number;
   z_score: number;
