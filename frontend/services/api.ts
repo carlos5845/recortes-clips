@@ -165,6 +165,12 @@ export function getClipDetail(clipId: string): Promise<Clip> {
   });
 }
 
+export function refreshClipStatus(clipId: string): Promise<Clip> {
+  return apiFetch<Clip>(`/api/v1/clips/${clipId}/refresh-status`, {
+    method: "POST",
+  });
+}
+
 export function createClipFromMoment(
   momentId: string,
   options?: { customTitle?: string; leadSeconds?: number; tailSeconds?: number }

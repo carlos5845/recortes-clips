@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -116,12 +117,15 @@ class ClipGenerator:
                     broadcaster_id=channel.twitch_channel_id,
                     user_token=resolved_token,
                 )
+            except ValueError:
+                # Business rejection from Twitch (e.g. channel not clippable, unauthorized)
+                raise
             except Exception as exc:
                 logger.warning(
-                    "Twitch Clips API call failed; falling back to simulated clip: %s", exc
+                    "Twitch Clips API call failed or offline; falling back to simulated clip: %s", exc
                 )
 
-        # Fallback / deterministic clip info if Twitch API didn't return (or offline mode)
+        # Fallback / deterministic clip info if Twitch API didn't return (offline/mock mode)
         if not clip_data:
             clip_slug = f"clip_{moment.id.hex[:12]}"
             clip_data = {
@@ -133,9 +137,11 @@ class ClipGenerator:
                     f"{channel.broadcaster_login}-480x272.jpg"
                 ),
                 "clip_type": "twitch_api_simulated",
+                "status": "completed",
             }
 
         now_dt = datetime.now(UTC)
+        duration_val = clip_data.get("duration_seconds", timing.duration_seconds)
         clip = Clip(
             channel_id=channel.id,
             stream_id=stream.id if stream else None,
@@ -145,11 +151,12 @@ class ClipGenerator:
             vod_id=stream.twitch_stream_id if stream else None,
             vod_offset_seconds=timing.estimated_event_offset_seconds,
             start_offset_seconds=timing.start_offset_seconds,
-            duration_seconds=timing.duration_seconds,
+            duration_seconds=duration_val,
             url=clip_data["url"],
             embed_url=clip_data.get("embed_url"),
             thumbnail_url=clip_data.get("thumbnail_url"),
-            status="completed",
+            status=clip_data.get("status", "completed"),
+            error_message=clip_data.get("error_message"),
             clip_type=clip_data.get("clip_type", "twitch_api"),
             vms_score=vms_val,
             created_at=now_dt,
@@ -164,24 +171,77 @@ class ClipGenerator:
     async def _call_twitch_helix_create_clip(
         self, broadcaster_id: str, user_token: str
     ) -> dict[str, Any]:
-        """Calls Helix POST /clips to trigger a clip."""
+        """Calls Helix POST /clips to trigger a clip, then polls for completion."""
         settings = get_settings()
         url = f"https://api.twitch.tv/helix/clips?broadcaster_id={broadcaster_id}&has_delay=false"
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=15.0) as client:
             headers = {
                 "Authorization": f"Bearer {user_token}",
                 "Client-Id": settings.twitch_client_id,
             }
             res = await client.post(url, headers=headers)
+            if res.status_code == 403:
+                err_data = res.json() if res.headers.get("content-type", "").startswith("application/json") else {}
+                msg = err_data.get("message", res.text)
+                if "not clippable" in msg.lower():
+                    raise ValueError("El streamer tiene deshabilitada la creación de clips en su canal.")
+                if "not authorized" in msg.lower():
+                    raise ValueError(
+                        "No estás autorizado a crear clips en este canal de Twitch "
+                        "(puede requerir ser seguidor o suscriptor del streamer)."
+                    )
+                raise ValueError(f"Twitch rechazó la creación del clip (403): {msg}")
+
+            if res.status_code == 404:
+                raise ValueError("El canal no está transmitiendo en vivo actualmente en Twitch.")
+
             if res.status_code in (200, 202):
                 data = res.json()
                 items = data.get("data", [])
-                if items:
-                    item = items[0]
-                    return {
-                        "id": item.get("id"),
-                        "url": f"https://clips.twitch.tv/{item.get('id')}",
-                        "embed_url": item.get("edit_url"),
-                        "clip_type": "twitch_api",
-                    }
+                if not items:
+                    raise RuntimeError("Twitch no devolvió información del clip creado.")
+
+                item = items[0]
+                clip_id = item.get("id")
+                edit_url = item.get("edit_url") or f"https://clips.twitch.tv/{clip_id}/edit"
+                fallback_url = edit_url or f"https://clips.twitch.tv/{clip_id}"
+
+                # Twitch creates clips asynchronously and needs 5-15s to encode.
+                # Poll GET /helix/clips to check if the clip is ready and obtain canonical URL & thumbnail.
+                for attempt in range(3):
+                    await asyncio.sleep(2.5 + attempt * 1.5)
+                    try:
+                        poll_res = await client.get(
+                            "https://api.twitch.tv/helix/clips",
+                            headers=headers,
+                            params={"id": clip_id},
+                        )
+                        if poll_res.status_code == 200:
+                            poll_items = poll_res.json().get("data", [])
+                            if poll_items:
+                                clip_meta = poll_items[0]
+                                return {
+                                    "id": clip_id,
+                                    "url": clip_meta.get("url") or fallback_url,
+                                    "embed_url": clip_meta.get("embed_url") or edit_url,
+                                    "thumbnail_url": clip_meta.get("thumbnail_url"),
+                                    "duration_seconds": int(clip_meta.get("duration", 30)),
+                                    "clip_type": "twitch_api",
+                                    "status": "completed",
+                                    "error_message": None,
+                                }
+                    except Exception as poll_exc:
+                        logger.warning("Error polling clip status for %s: %s", clip_id, poll_exc)
+
+                # If Twitch is still encoding after polling, return in 'processing' status with edit_url
+                return {
+                    "id": clip_id,
+                    "url": fallback_url,
+                    "embed_url": edit_url,
+                    "thumbnail_url": None,
+                    "clip_type": "twitch_api",
+                    "status": "processing",
+                    "error_message": "En proceso de codificación en Twitch (suele tardar 10-20 segundos)",
+                }
+
             raise RuntimeError(f"Twitch clips API returned status {res.status_code}: {res.text}")

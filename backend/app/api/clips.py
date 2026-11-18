@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import uuid
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clips.generator import ClipGenerator
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.models.clips import Clip
 from app.models.moments import DetectedMoment
+from app.models.twitch import TwitchAccount
 from app.schemas.clips import BatchClipRequest, ClipResponse, CreateClipRequest
+from app.services.twitch_service import TwitchService
 
 router = APIRouter(prefix="/api/v1", tags=["clips"])
 
@@ -46,6 +50,68 @@ async def get_clip_detail(
     return clip
 
 
+@router.post("/clips/{clip_id}/refresh-status", response_model=ClipResponse)
+async def refresh_clip_status(
+    clip_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> Clip:
+    """Query Twitch Helix to verify if a processing clip is ready, updating its canonical URL and thumbnail."""
+    stmt = select(Clip).where(Clip.id == clip_id)
+    res = await db.execute(stmt)
+    clip = res.scalar_one_or_none()
+    if not clip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Clip not found")
+
+    if not clip.twitch_clip_id or clip.clip_type == "twitch_api_simulated":
+        return clip
+
+    account_stmt = select(TwitchAccount).order_by(TwitchAccount.created_at.desc()).limit(1)
+    acc_res = await db.execute(account_stmt)
+    account = acc_res.scalar_one_or_none()
+    if not account:
+        return clip
+
+    service = TwitchService()
+    try:
+        token = await service.get_valid_token_for_account(account, db)
+    except Exception:
+        token = None
+
+    if not token:
+        return clip
+
+    settings = get_settings()
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Client-Id": settings.twitch_client_id,
+        }
+        res_twitch = await client.get(
+            "https://api.twitch.tv/helix/clips",
+            headers=headers,
+            params={"id": clip.twitch_clip_id},
+        )
+        if res_twitch.status_code == 200:
+            items = res_twitch.json().get("data", [])
+            if items:
+                item = items[0]
+                clip.url = item.get("url") or clip.url
+                clip.thumbnail_url = item.get("thumbnail_url") or clip.thumbnail_url
+                clip.embed_url = item.get("embed_url") or clip.embed_url
+                clip.duration_seconds = int(item.get("duration", clip.duration_seconds))
+                clip.status = "completed"
+                clip.error_message = None
+                await db.commit()
+                await db.refresh(clip)
+            else:
+                if clip.status == "processing":
+                    clip.error_message = "Aún en codificación en Twitch. Intenta nuevamente en unos segundos."
+                    await db.commit()
+                    await db.refresh(clip)
+
+    return clip
+
+
 @router.post(
     "/moments/{moment_id}/create-clip",
     response_model=ClipResponse,
@@ -69,7 +135,9 @@ async def create_clip_from_moment(
         )
         return clip
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        err_msg = str(exc)
+        status_code = status.HTTP_404_NOT_FOUND if "not found" in err_msg.lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=status_code, detail=err_msg) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

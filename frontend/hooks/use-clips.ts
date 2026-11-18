@@ -8,6 +8,7 @@ import {
   deleteClip,
   getChannelClips,
   getClipDetail,
+  refreshClipStatus,
 } from "@/services/api";
 
 export function useChannelClips(channelId: string | null) {
@@ -74,6 +75,18 @@ export function useDeleteClip() {
     mutationFn: ({ clipId }: { clipId: string; channelId: string }) => deleteClip(clipId),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["channel-clips", variables.channelId] });
+    },
+  });
+}
+
+export function useRefreshClipStatus() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clipId }: { clipId: string; channelId?: string }) => refreshClipStatus(clipId),
+    onSuccess: (_, variables) => {
+      if (variables.channelId) {
+        queryClient.invalidateQueries({ queryKey: ["channel-clips", variables.channelId] });
+      }
     },
   });
 }

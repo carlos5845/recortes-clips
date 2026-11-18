@@ -110,7 +110,12 @@ async def test_clips_api_flow(
     assert resp_detail.status_code == 200
     assert resp_detail.json()["id"] == clip_id
 
-    # 6. Test delete clip
+    # 6. Test refresh clip status
+    resp_refresh = await client.post(f"/api/v1/clips/{clip_id}/refresh-status")
+    assert resp_refresh.status_code == 200
+    assert resp_refresh.json()["id"] == clip_id
+
+    # 7. Test delete clip
     resp_del = await client.delete(f"/api/v1/clips/{clip_id}")
     assert resp_del.status_code == 204
 
