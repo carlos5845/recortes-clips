@@ -250,6 +250,7 @@ export function DetectedMomentsCard({
   const { data: moments, isPending: loadingMoments } = useChannelMoments(activeChannelId);
   const detectMutation = useDetectMoments();
   const createClipMutation = useCreateClip();
+  const [clipDurationPreset, setClipDurationPreset] = useState<30 | 50 | 60>(50);
 
   const handleDetect = () => {
     if (!activeChannelId) return;
@@ -257,7 +258,21 @@ export function DetectedMomentsCard({
   };
 
   const handleGenerateClip = (momentId: string, channelId: string) => {
-    createClipMutation.mutate({ momentId, channelId });
+    let lead = 20;
+    let tail = 30;
+    if (clipDurationPreset === 30) {
+      lead = 15;
+      tail = 15;
+    } else if (clipDurationPreset === 60) {
+      lead = 25;
+      tail = 35;
+    }
+    createClipMutation.mutate({
+      momentId,
+      channelId,
+      leadSeconds: lead,
+      tailSeconds: tail,
+    });
   };
 
   return (
@@ -277,7 +292,26 @@ export function DetectedMomentsCard({
           </CardDescription>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Quick Clip Duration Selector */}
+          <div className="flex items-center gap-1 bg-muted/60 px-2 py-1 rounded-lg border text-xs">
+            <span className="text-[11px] font-medium text-muted-foreground mr-0.5">⏱️ Duración:</span>
+            {([30, 50, 60] as const).map((dur) => (
+              <button
+                key={dur}
+                type="button"
+                onClick={() => setClipDurationPreset(dur)}
+                className={`px-2 py-0.5 rounded text-xs font-semibold transition-all ${
+                  clipDurationPreset === dur
+                    ? "bg-purple-600 text-white shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {dur}s
+              </button>
+            ))}
+          </div>
+
           {channels && channels.length > 1 && (
             <select
               aria-label="Seleccionar canal"
