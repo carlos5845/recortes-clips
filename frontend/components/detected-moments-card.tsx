@@ -304,7 +304,48 @@ export function DetectedMomentsCard({
         </div>
       </CardHeader>
 
-      <CardContent>
+      <CardContent className="space-y-3">
+        {createClipMutation.isSuccess && createClipMutation.data && (
+          <div
+            className={`p-2.5 rounded-md text-xs border flex items-center justify-between ${
+              createClipMutation.data.status === "restricted"
+                ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
+                : "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+            }`}
+          >
+            <span>
+              {createClipMutation.data.status === "restricted"
+                ? "⚠️ Momento registrado en la biblioteca. Nota: Este canal restringe los clips vía API a seguidores/suscriptores. Usa 'Abrir Stream (Alt+X)' para recortarlo."
+                : "✅ ¡Clip solicitado con éxito! Los servidores de Twitch lo están procesando en la Biblioteca de Clips arriba."}
+            </span>
+            <button
+              type="button"
+              onClick={() => createClipMutation.reset()}
+              className="text-xs font-bold ml-2 opacity-70 hover:opacity-100"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {createClipMutation.isError && (
+          <div className="p-2.5 rounded-md text-xs border bg-destructive/10 border-destructive/30 text-destructive flex items-center justify-between">
+            <span>
+              ❌ Error al solicitar el clip:{" "}
+              {createClipMutation.error instanceof Error
+                ? createClipMutation.error.message
+                : "Error desconocido"}
+            </span>
+            <button
+              type="button"
+              onClick={() => createClipMutation.reset()}
+              className="text-xs font-bold ml-2 opacity-70 hover:opacity-100"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {loadingMoments ? (
           <div className="text-center py-8 text-sm text-muted-foreground">
             Cargando momentos virales...

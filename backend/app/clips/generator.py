@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clips.synchronizer import TemporalSynchronizer
 from app.core.config import get_settings
+from app.core.db import get_sessionmaker
 from app.core.security import decrypt_token
 from app.models.clips import Clip
 from app.models.moments import DetectedMoment
@@ -115,11 +116,9 @@ class ClipGenerator:
             try:
                 clip_data = await self._call_twitch_helix_create_clip(
                     broadcaster_id=channel.twitch_channel_id,
+                    broadcaster_login=channel.broadcaster_login,
                     user_token=resolved_token,
                 )
-            except ValueError:
-                # Business rejection from Twitch (e.g. channel not clippable, unauthorized)
-                raise
             except Exception as exc:
                 logger.warning(
                     "Twitch Clips API call failed or offline; falling back to simulated clip: %s", exc
@@ -166,34 +165,64 @@ class ClipGenerator:
         db.add(clip)
         await db.commit()
         await db.refresh(clip)
+
+        # Trigger background poll if clip is encoding on Twitch
+        if clip_data.get("needs_background_poll") and clip.twitch_clip_id and resolved_token:
+            asyncio.create_task(
+                self._background_poll_clip(
+                    clip_id=clip.id,
+                    twitch_clip_id=clip.twitch_clip_id,
+                    user_token=resolved_token,
+                )
+            )
+
         return clip
 
     async def _call_twitch_helix_create_clip(
-        self, broadcaster_id: str, user_token: str
+        self, broadcaster_id: str, broadcaster_login: str, user_token: str
     ) -> dict[str, Any]:
-        """Calls Helix POST /clips to trigger a clip, then polls for completion."""
+        """Calls Helix POST /clips to trigger a clip, returning immediately with status."""
         settings = get_settings()
         url = f"https://api.twitch.tv/helix/clips?broadcaster_id={broadcaster_id}&has_delay=false"
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        preview_thumb = f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{broadcaster_login}-480x272.jpg"
+
+        async with httpx.AsyncClient(timeout=10.0) as client:
             headers = {
                 "Authorization": f"Bearer {user_token}",
                 "Client-Id": settings.twitch_client_id,
             }
             res = await client.post(url, headers=headers)
+
             if res.status_code == 403:
                 err_data = res.json() if res.headers.get("content-type", "").startswith("application/json") else {}
-                msg = err_data.get("message", res.text)
-                if "not clippable" in msg.lower():
-                    raise ValueError("El streamer tiene deshabilitada la creación de clips en su canal.")
-                if "not authorized" in msg.lower():
-                    raise ValueError(
-                        "No estás autorizado a crear clips en este canal de Twitch "
-                        "(puede requerir ser seguidor o suscriptor del streamer)."
-                    )
-                raise ValueError(f"Twitch rechazó la creación del clip (403): {msg}")
+                raw_msg = err_data.get("message", res.text)
+                user_msg = (
+                    "El streamer restringe los clips a seguidores o suscriptores."
+                    if "not authorized" in raw_msg.lower()
+                    else "El streamer tiene desactivada la creación de clips en su canal."
+                    if "not clippable" in raw_msg.lower()
+                    else f"Twitch rechazó la creación del clip (403): {raw_msg}"
+                )
+                return {
+                    "id": f"restricted_{uuid.uuid4().hex[:10]}",
+                    "url": f"https://www.twitch.tv/{broadcaster_login}",
+                    "embed_url": f"https://www.twitch.tv/{broadcaster_login}",
+                    "thumbnail_url": preview_thumb,
+                    "clip_type": "twitch_restricted",
+                    "status": "restricted",
+                    "error_message": f"{user_msg} Puedes abrir el stream en Twitch y recortar con Alt+X.",
+                }
 
             if res.status_code == 404:
-                raise ValueError("El canal no está transmitiendo en vivo actualmente en Twitch.")
+                return {
+                    "id": f"offline_{uuid.uuid4().hex[:10]}",
+                    "url": f"https://www.twitch.tv/{broadcaster_login}",
+                    "embed_url": f"https://www.twitch.tv/{broadcaster_login}",
+                    "thumbnail_url": preview_thumb,
+                    "clip_type": "twitch_offline",
+                    "status": "restricted",
+                    "error_message": "El canal no se encuentra transmitiendo en vivo actualmente en Twitch.",
+                }
 
             if res.status_code in (200, 202):
                 data = res.json()
@@ -204,44 +233,53 @@ class ClipGenerator:
                 item = items[0]
                 clip_id = item.get("id")
                 edit_url = item.get("edit_url") or f"https://clips.twitch.tv/{clip_id}/edit"
-                fallback_url = edit_url or f"https://clips.twitch.tv/{clip_id}"
 
-                # Twitch creates clips asynchronously and needs 5-15s to encode.
-                # Poll GET /helix/clips to check if the clip is ready and obtain canonical URL & thumbnail.
-                for attempt in range(3):
-                    await asyncio.sleep(2.5 + attempt * 1.5)
-                    try:
-                        poll_res = await client.get(
-                            "https://api.twitch.tv/helix/clips",
-                            headers=headers,
-                            params={"id": clip_id},
-                        )
-                        if poll_res.status_code == 200:
-                            poll_items = poll_res.json().get("data", [])
-                            if poll_items:
-                                clip_meta = poll_items[0]
-                                return {
-                                    "id": clip_id,
-                                    "url": clip_meta.get("url") or fallback_url,
-                                    "embed_url": clip_meta.get("embed_url") or edit_url,
-                                    "thumbnail_url": clip_meta.get("thumbnail_url"),
-                                    "duration_seconds": int(clip_meta.get("duration", 30)),
-                                    "clip_type": "twitch_api",
-                                    "status": "completed",
-                                    "error_message": None,
-                                }
-                    except Exception as poll_exc:
-                        logger.warning("Error polling clip status for %s: %s", clip_id, poll_exc)
-
-                # If Twitch is still encoding after polling, return in 'processing' status with edit_url
                 return {
                     "id": clip_id,
-                    "url": fallback_url,
+                    "url": edit_url,
                     "embed_url": edit_url,
-                    "thumbnail_url": None,
+                    "thumbnail_url": preview_thumb,
                     "clip_type": "twitch_api",
                     "status": "processing",
-                    "error_message": "En proceso de codificación en Twitch (suele tardar 10-20 segundos)",
+                    "error_message": "Codificando en servidores de Twitch (10-20 segundos)...",
+                    "needs_background_poll": True,
                 }
 
             raise RuntimeError(f"Twitch clips API returned status {res.status_code}: {res.text}")
+
+    async def _background_poll_clip(
+        self, clip_id: uuid.UUID, twitch_clip_id: str, user_token: str
+    ) -> None:
+        """Background task that polls Twitch until transcoding finishes, updating canonical metadata."""
+        settings = get_settings()
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            headers = {
+                "Authorization": f"Bearer {user_token}",
+                "Client-Id": settings.twitch_client_id,
+            }
+            for attempt in range(6):
+                await asyncio.sleep(4.0)
+                try:
+                    res = await client.get(
+                        "https://api.twitch.tv/helix/clips",
+                        headers=headers,
+                        params={"id": twitch_clip_id},
+                    )
+                    if res.status_code == 200:
+                        items = res.json().get("data", [])
+                        if items:
+                            meta = items[0]
+                            async with get_sessionmaker()() as bg_db:
+                                c = await bg_db.get(Clip, clip_id)
+                                if c:
+                                    c.url = meta.get("url") or c.url
+                                    c.thumbnail_url = meta.get("thumbnail_url") or c.thumbnail_url
+                                    c.embed_url = meta.get("embed_url") or c.embed_url
+                                    c.duration_seconds = int(meta.get("duration", c.duration_seconds))
+                                    c.status = "completed"
+                                    c.error_message = None
+                                    await bg_db.commit()
+                            logger.info("Background poll completed for clip %s: %s", twitch_clip_id, meta.get("url"))
+                            return
+                except Exception as exc:
+                    logger.debug("Background poll attempt %s for %s error: %s", attempt, twitch_clip_id, exc)

@@ -42,6 +42,7 @@ function ClipCardItem({
   ).padStart(2, "0")}`;
 
   const isProcessing = clip.status === "processing";
+  const isRestricted = clip.status === "restricted";
 
   return (
     <div className="flex flex-col gap-2.5 p-3 rounded-lg border bg-card/60 hover:bg-accent/40 transition-colors">
@@ -65,6 +66,8 @@ function ClipCardItem({
                 ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
                 : isProcessing
                 ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 animate-pulse"
+                : isRestricted
+                ? "bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/30"
                 : "bg-destructive/10 text-destructive border-destructive/30"
             }`}
           >
@@ -72,6 +75,8 @@ function ClipCardItem({
               ? "✅ Listo en Twitch"
               : isProcessing
               ? "⏳ Codificando en Twitch..."
+              : isRestricted
+              ? "🔒 Restringido por Streamer"
               : `❌ ${clip.status}`}
           </Badge>
         </div>
@@ -97,7 +102,12 @@ function ClipCardItem({
               Twitch está transcodificando el video (10-20s). Si abres el link antes, Twitch muestra &quot;contenido no disponible&quot;.
             </p>
           )}
-          {clip.error_message && !isProcessing && (
+          {isRestricted && (
+            <p className="text-[11px] text-purple-600 dark:text-purple-300 mt-1">
+              {clip.error_message || "Este streamer requiere que seas seguidor/suscriptor para clipear vía API."}
+            </p>
+          )}
+          {clip.error_message && !isProcessing && !isRestricted && (
             <p className="text-[11px] text-muted-foreground mt-1 line-clamp-1">
               {clip.error_message}
             </p>
@@ -133,6 +143,17 @@ function ClipCardItem({
                 </a>
               )}
             </>
+          ) : isRestricted ? (
+            <a
+              href={clip.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2.5 bg-purple-600 text-white hover:bg-purple-700 transition-colors gap-1"
+              title="Abrir canal en Twitch para recortar manualmente con Alt+X"
+            >
+              <span>📺</span>
+              <span>Abrir Stream (Alt+X)</span>
+            </a>
           ) : (
             <>
               <a
