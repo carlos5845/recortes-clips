@@ -90,13 +90,23 @@ async def test_clips_api_flow(
     assert "https://clips.twitch.tv/" in clip_data["url"]
     clip_id = clip_data["id"]
 
-    # 3. Test duplicate create returns existing clip
+    # 3. Test duplicate create returns existing clip when duration is identical
     resp_dup = await client.post(
         f"/api/v1/moments/{moment.id}/create-clip",
         json={"custom_title": "Otro Titulo"},
     )
     assert resp_dup.status_code == 201
     assert resp_dup.json()["id"] == clip_id
+
+    # 3b. Test requesting 60s recreates clip with duration 60
+    resp_60 = await client.post(
+        f"/api/v1/moments/{moment.id}/create-clip",
+        json={"duration_seconds": 60},
+    )
+    assert resp_60.status_code == 201
+    clip_60_data = resp_60.json()
+    assert clip_60_data["duration_seconds"] == 60
+    clip_id = clip_60_data["id"]
 
     # 4. Test list clips for channel
     resp_list = await client.get(f"/api/v1/channels/{channel.id}/clips")

@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import Image from "next/image";
+import { Plus, Radio, X } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -18,24 +18,25 @@ import {
 import { API_URL } from "@/services/api";
 import type { Channel, TwitchAccount } from "@/types/twitch";
 
-const SUGGESTED_STREAMERS = ["rubius", "ibai", "auronplay", "shroud", "kingsleague"];
+const SUGGESTED_STREAMERS = ["rubius", "ibai", "auronplay", "shroud"];
 
-function ChannelStreamBadge({ channelId }: { channelId: string }) {
+function ChannelStreamStatus({ channelId }: { channelId: string }) {
   const { data: stream, isPending } = useChannelStream(channelId);
 
   if (isPending) {
-    return <Badge variant="secondary">Consultando...</Badge>;
+    return <span className="text-[11px] text-muted-foreground">…</span>;
   }
 
   if (stream?.is_live) {
     return (
-      <Badge variant="default" className="bg-red-600 hover:bg-red-700 text-white font-bold animate-pulse text-[11px]">
-        🔴 DIRECTO ({stream.viewer_count.toLocaleString()})
-      </Badge>
+      <span className="inline-flex items-center gap-1 font-mono text-[11px] text-signal-live tabular-nums shrink-0">
+        <span className="h-1.5 w-1.5 rounded-full bg-signal-live" />
+        {stream.viewer_count.toLocaleString()}
+      </span>
     );
   }
 
-  return <Badge variant="outline" className="text-zinc-500 text-[11px]">⚫ Offline</Badge>;
+  return <span className="text-[11px] text-muted-foreground shrink-0">Inactivo</span>;
 }
 
 function ChannelRow({
@@ -56,82 +57,72 @@ function ChannelRow({
   const toggleMonitorMutation = useToggleMonitor();
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border p-3.5 bg-card/60 hover:bg-card/90 transition-colors">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/25 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
           {account?.profile_image_url ? (
             <Image
               src={account.profile_image_url}
               alt={channel.broadcaster_name}
-              width={44}
-              height={44}
-              className="rounded-full border border-purple-500/30 shrink-0"
+              width={32}
+              height={32}
+              className="rounded-full border border-border shrink-0"
             />
           ) : (
-            <div className="h-11 w-11 rounded-full bg-purple-500/20 flex items-center justify-center font-bold text-purple-600 shrink-0 text-sm">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-foreground">
               {channel.broadcaster_name.slice(0, 2).toUpperCase()}
             </div>
           )}
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <h4 className="font-semibold text-sm truncate">{channel.broadcaster_name}</h4>
-              <span className="text-xs text-muted-foreground truncate">@{channel.broadcaster_login}</span>
+            <div className="truncate text-xs font-medium text-foreground">
+              {channel.broadcaster_name}
             </div>
-            <p className="text-[11px] text-muted-foreground truncate">
-              {channel.game_name ? `🎮 ${channel.game_name}` : "Sin categoría"}
-            </p>
+            <div className="truncate text-[11px] text-muted-foreground">
+              {channel.game_name || `@${channel.broadcaster_login}`}
+            </div>
           </div>
         </div>
-        <ChannelStreamBadge channelId={channel.id} />
+        <ChannelStreamStatus channelId={channel.id} />
       </div>
 
-      {channel.title && (
-        <p className="text-xs italic text-zinc-600 dark:text-zinc-300 bg-muted/40 p-2 rounded truncate">
-          &quot;{channel.title}&quot;
-        </p>
-      )}
+      <div className="flex items-center justify-between pt-2 border-t border-border/60 text-[11px]">
+        <button
+          type="button"
+          disabled={toggleMonitorMutation.isPending}
+          onClick={() =>
+            toggleMonitorMutation.mutate({
+              channelId: channel.id,
+              isMonitored: !channel.is_monitored,
+            })
+          }
+          className={`inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer ${
+            channel.is_monitored ? "text-[#7ee2a8]" : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Radio className="h-3 w-3" />
+          {channel.is_monitored ? "Escuchando chat" : "En pausa"}
+        </button>
 
-      <div className="flex items-center justify-between pt-2 border-t text-xs">
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-[11px]">Chat:</span>
-          <Button
-            size="xs"
-            variant={channel.is_monitored ? "default" : "secondary"}
-            disabled={toggleMonitorMutation.isPending}
-            onClick={() =>
-              toggleMonitorMutation.mutate({
-                channelId: channel.id,
-                isMonitored: !channel.is_monitored,
-              })
-            }
+        {account ? (
+          <button
+            type="button"
+            disabled={isDisconnecting}
+            onClick={() => onDisconnect(account.id)}
+            className="text-muted-foreground hover:text-signal-live transition-colors cursor-pointer"
           >
-            {channel.is_monitored ? "🟢 Monitoreando" : "⚪ En Pausa"}
-          </Button>
-        </div>
-
-        <div className="flex items-center gap-1">
-          {account ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              className="text-destructive hover:bg-destructive/10 text-[11px]"
-              disabled={isDisconnecting}
-              onClick={() => onDisconnect(account.id)}
-            >
-              {isDisconnecting ? "..." : "Desconectar"}
-            </Button>
-          ) : (
-            <Button
-              size="xs"
-              variant="ghost"
-              className="text-zinc-500 hover:text-destructive hover:bg-destructive/10 text-[11px]"
-              disabled={isDeleting}
-              onClick={() => onDelete(channel.id)}
-            >
-              {isDeleting ? "..." : "✕ Quitar"}
-            </Button>
-          )}
-        </div>
+            {isDisconnecting ? "..." : "Desconectar"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={() => onDelete(channel.id)}
+            className="inline-flex items-center gap-0.5 text-muted-foreground hover:text-signal-live transition-colors cursor-pointer"
+          >
+            <X className="h-3 w-3" />
+            {isDeleting ? "..." : "Quitar"}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -159,43 +150,36 @@ export function TwitchConnectCard() {
         setErrorMessage(null);
       },
       onError: (err: unknown) => {
-        const msg = err instanceof Error ? err.message : "Error al añadir canal";
-        setErrorMessage(msg.includes("404") ? `El canal '${target}' no fue encontrado en Twitch.` : msg);
+        const msg = err instanceof Error ? err.message : "No se pudo añadir el canal";
+        setErrorMessage(
+          msg.includes("404") ? `No encontramos el canal "${target}" en Twitch.` : msg
+        );
       },
     });
   };
 
   return (
-    <Card className="w-full max-w-md text-left">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-lg">Streams Monitoreados</CardTitle>
-          <Badge variant="outline" className="text-purple-600 border-purple-500/30">
-            Multi-Stream AI
-          </Badge>
-        </div>
-        <CardDescription>
+    <Card className="w-full">
+      <CardHeader className="border-b border-border pb-3">
+        <CardTitle className="text-sm font-semibold">Canales</CardTitle>
+        <CardDescription className="text-xs">
           {hasConnectedAccounts
-            ? "Monitorea cualquier stream público en vivo para detectar momentos virales y generar clips."
-            : "Conecta tu cuenta de Twitch para habilitar la API de captura y clips."}
+            ? "Añade cualquier canal público para analizar su chat."
+            : "Conecta tu cuenta de Twitch para empezar."}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+
+      <CardContent className="flex flex-col gap-3.5 pt-1">
         {loadingAccounts || loadingChannels ? (
-          <p className="text-sm text-muted-foreground text-center py-4">Cargando canales...</p>
+          <p className="py-4 text-center text-xs text-muted-foreground">Cargando canales...</p>
         ) : hasConnectedAccounts ? (
-          <div className="flex flex-col gap-4">
-            {/* Input to monitor any external stream */}
-            <div className="flex flex-col gap-2 p-3 bg-purple-500/5 rounded-lg border border-purple-500/20">
-              <label htmlFor="streamer-input" className="text-xs font-semibold text-foreground flex items-center justify-between">
-                <span>Añadir Streamer para clips:</span>
-                <span className="text-[10px] text-purple-600 font-normal">Cualquier canal público</span>
-              </label>
-              <div className="flex gap-2">
+          <>
+            <div className="flex flex-col gap-2">
+              <div className="flex gap-1.5">
                 <input
                   id="streamer-input"
                   type="text"
-                  placeholder="Ej: rubius, ibai, auronplay..."
+                  placeholder="Usuario de Twitch"
                   value={channelInput}
                   onChange={(e) => {
                     setChannelInput(e.target.value);
@@ -204,47 +188,46 @@ export function TwitchConnectCard() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter") handleAdd();
                   }}
-                  className="flex-1 rounded-md border border-input bg-background px-3 py-1.5 text-xs shadow-sm focus:outline-none focus:ring-1 focus:ring-purple-500"
+                  className="h-8 flex-1 min-w-0 rounded-lg border border-input bg-background px-2.5 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                 />
                 <Button
-                  size="sm"
-                  className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-8 px-3 shrink-0"
+                  size="icon-sm"
+                  className="h-8 w-8 shrink-0"
                   disabled={addChannelMutation.isPending || !channelInput.trim()}
                   onClick={() => handleAdd()}
+                  aria-label="Añadir canal"
                 >
-                  {addChannelMutation.isPending ? "Añadiendo..." : "+ Monitorear"}
+                  <Plus className="h-4 w-4" />
                 </Button>
               </div>
 
               {errorMessage && (
-                <p className="text-[11px] text-destructive bg-destructive/10 p-1.5 rounded">{errorMessage}</p>
+                <p className="rounded-md border border-signal-live/30 bg-signal-live/10 px-2 py-1 text-[11px] text-[#ff8589]">
+                  {errorMessage}
+                </p>
               )}
 
-              {/* Quick suggestions */}
-              <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                <span className="text-[10px] text-muted-foreground">Populares:</span>
+              <div className="flex flex-wrap items-center gap-1">
                 {SUGGESTED_STREAMERS.map((s) => (
                   <button
                     key={s}
                     type="button"
-                    className="text-[10px] px-2 py-0.5 rounded-full bg-purple-100 hover:bg-purple-200 text-purple-800 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 dark:text-purple-300 transition-colors"
                     onClick={() => handleAdd(s)}
                     disabled={addChannelMutation.isPending}
+                    className="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
                   >
-                    @{s}
+                    +{s}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* List of active channels */}
-            <div className="flex flex-col gap-2.5">
-              <span className="text-xs font-semibold text-muted-foreground">
-                Canales activos ({channels?.length ?? 0}):
-              </span>
+            <div className="flex flex-col gap-2">
               {channels && channels.length > 0 ? (
                 channels.map((channel) => {
-                  const account = accounts.find((acc) => acc.twitch_user_id === channel.twitch_channel_id);
+                  const account = accounts.find(
+                    (acc) => acc.twitch_user_id === channel.twitch_channel_id
+                  );
                   return (
                     <ChannelRow
                       key={channel.id}
@@ -258,40 +241,32 @@ export function TwitchConnectCard() {
                   );
                 })
               ) : (
-                <p className="text-xs text-muted-foreground text-center py-2">
-                  No hay canales agregados aún. Usa el buscador arriba.
+                <p className="py-2 text-center text-xs text-muted-foreground">
+                  Añade un canal arriba para empezar.
                 </p>
               )}
             </div>
 
-            <div className="flex justify-between items-center pt-2 border-t text-[11px] text-muted-foreground">
-              <span>Cuenta vinculada: @{accounts[0].twitch_login}</span>
+            <div className="flex items-center justify-between border-t border-border pt-2.5 text-[11px] text-muted-foreground">
+              <span className="truncate">@{accounts[0].twitch_login}</span>
               <a
                 href={`${API_URL}/api/v1/auth/twitch/login?redirect=true`}
-                className="text-purple-600 hover:underline"
+                className="text-foreground/80 hover:text-foreground underline underline-offset-2 shrink-0"
               >
-                Cambiar cuenta OAuth
+                Cambiar cuenta
               </a>
             </div>
-          </div>
+          </>
         ) : (
-          <div className="flex flex-col items-center gap-4 py-4 text-center">
-            <div className="h-12 w-12 rounded-full bg-[#9146FF]/10 flex items-center justify-center text-[#9146FF]">
-              <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
-                <path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z" />
-              </svg>
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-medium">Ninguna cuenta vinculada</p>
-              <p className="text-xs text-muted-foreground max-w-xs">
-                Vincula tu cuenta de Twitch para habilitar la consulta de canales, ingesta de chat en tiempo real y recorte de clips destacados.
-              </p>
-            </div>
+          <div className="flex flex-col items-center gap-3 py-4 text-center">
+            <p className="text-xs text-muted-foreground">
+              Necesitas vincular tu cuenta de Twitch para leer el chat y crear clips.
+            </p>
             <a
               href={`${API_URL}/api/v1/auth/twitch/login?redirect=true`}
-              className="w-full inline-flex h-8 items-center justify-center rounded-lg bg-[#9146FF] hover:bg-[#772CE8] text-white text-sm font-semibold px-4 transition-colors text-center"
+              className="inline-flex h-8 w-full items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
             >
-              Conectar cuenta de Twitch
+              Conectar Twitch
             </a>
           </div>
         )}

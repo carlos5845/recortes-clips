@@ -148,7 +148,7 @@ async def refresh_clip_status(
                 clip.url = item.get("url") or clip.url
                 clip.thumbnail_url = item.get("thumbnail_url") or clip.thumbnail_url
                 clip.embed_url = item.get("embed_url") or clip.embed_url
-                clip.duration_seconds = int(item.get("duration", clip.duration_seconds))
+                clip.duration_seconds = int(round(float(item.get("duration", clip.duration_seconds))))
                 clip.status = "completed"
                 clip.error_message = None
                 await db.commit()
@@ -263,6 +263,7 @@ async def create_clip_from_moment(
             custom_title=req.custom_title,
             lead_seconds=req.lead_seconds,
             tail_seconds=req.tail_seconds,
+            duration_seconds=req.duration_seconds,
             force=req.force,
         )
         return clip

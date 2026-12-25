@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Twitch Clips AI - Monitor de Sistema",
-  description: "Sistema inteligente de detección y generación automática de clips de Twitch",
+  title: "Recortes Live · Clips de Twitch",
+  description: "Detecta momentos virales en el chat de Twitch y genera clips listos para descargar.",
 };
 
 export default function RootLayout({
@@ -28,7 +28,7 @@ export default function RootLayout({
       lang="es"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
+      <body className="min-h-full flex flex-col bg-background text-foreground selection:bg-dusty-grape-200 selection:text-prussian-blue-950">
         <Providers>{children}</Providers>
       </body>
     </html>

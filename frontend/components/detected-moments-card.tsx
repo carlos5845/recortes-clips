@@ -1,43 +1,50 @@
 "use client";
 
 import { useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clapperboard,
+  Clock,
+  Flame,
+  Laugh,
+  Play,
+  RefreshCw,
+  Scissors,
+  Search,
+  Sparkles,
+  X,
+  Zap,
+} from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCreateClip } from "@/hooks/use-clips";
-import { useDetectMoments, useChannelMoments } from "@/hooks/use-moments";
+import { useChannelMoments, useDetectMoments } from "@/hooks/use-moments";
 import { useChannels } from "@/hooks/use-twitch";
 import type { DetectedMoment } from "@/types/moments";
 
-function getVmsColor(classification: string) {
-  switch (classification.toLowerCase()) {
-    case "extraordinario":
-      return "bg-purple-500/20 text-purple-700 dark:text-purple-300 border-purple-500/30";
-    case "excelente":
-      return "bg-blue-500/20 text-blue-700 dark:text-blue-300 border-blue-500/30";
-    case "muy interesante":
-      return "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30";
-    case "interesante":
-      return "bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30";
+function getCategoryMeta(cat: string) {
+  switch (cat.toLowerCase()) {
+    case "laugh":
+      return { label: "Risas", Icon: Laugh, color: "text-signal-amber" };
+    case "hype":
+      return { label: "Hype", Icon: Flame, color: "text-signal-live" };
+    case "shock":
+      return { label: "Sorpresa", Icon: Sparkles, color: "text-signal-info" };
+    case "clip_request":
+      return { label: "Petición de clip", Icon: Clapperboard, color: "text-foreground" };
     default:
-      return "bg-zinc-500/20 text-zinc-700 dark:text-zinc-300 border-zinc-500/30";
+      return { label: "Pico de actividad", Icon: Zap, color: "text-muted-foreground" };
   }
 }
 
-function getCategoryInfo(cat: string) {
-  switch (cat.toLowerCase()) {
-    case "laugh":
-      return { icon: "😂", label: "Risas / Gracioso", badgeClass: "bg-amber-500/20 text-amber-600 dark:text-amber-300 border-amber-500/30" };
-    case "hype":
-      return { icon: "🔥", label: "Hype / Épico", badgeClass: "bg-red-500/20 text-red-600 dark:text-red-300 border-red-500/30" };
-    case "shock":
-      return { icon: "😱", label: "Sorpresa / Caos", badgeClass: "bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border-cyan-500/30" };
-    case "clip_request":
-      return { icon: "🎬", label: "Petición Clip", badgeClass: "bg-purple-500/20 text-purple-600 dark:text-purple-300 border-purple-500/30" };
-    default:
-      return { icon: "⚡", label: "Pico Actividad", badgeClass: "bg-zinc-500/20 text-zinc-600 dark:text-zinc-300 border-zinc-500/30" };
-  }
+function getVmsTone(vms: number) {
+  if (vms >= 80) return "text-[#7ee2a8] border-signal-ready/30 bg-signal-ready/10";
+  if (vms >= 65) return "text-[#f2c45a] border-signal-amber/30 bg-signal-amber/10";
+  return "text-muted-foreground border-border bg-muted/50";
 }
 
 function MomentCardItem({
@@ -45,13 +52,16 @@ function MomentCardItem({
   channelId,
   onGenerateClip,
   isGeneratingClip,
+  clipDurationPreset,
 }: {
   moment: DetectedMoment;
   channelId: string;
   onGenerateClip: (momentId: string, channelId: string, force?: boolean) => void;
   isGeneratingClip: boolean;
+  clipDurationPreset: 30 | 50 | 60;
 }) {
   const [showSamples, setShowSamples] = useState(false);
+  const [showBreakdown, setShowBreakdown] = useState(false);
 
   const peakTime = new Date(moment.peak_time).toLocaleTimeString([], {
     hour: "2-digit",
@@ -59,163 +69,197 @@ function MomentCardItem({
     second: "2-digit",
   });
 
-  const durationMinSec = `${moment.duration_seconds}s`;
-  const primaryMeta = getCategoryInfo(moment.primary_category);
-  const secondaryMeta = moment.secondary_category ? getCategoryInfo(moment.secondary_category) : null;
+  const primaryMeta = getCategoryMeta(moment.primary_category);
+  const PrimaryIcon = primaryMeta.Icon;
+  const secondaryMeta = moment.secondary_category
+    ? getCategoryMeta(moment.secondary_category)
+    : null;
   const hasClip = Boolean(moment.has_clip || moment.status === "clipped");
+  const vmsValue = moment.score?.vms_score ?? 0;
 
   return (
-    <div className="flex flex-col gap-2.5 p-3.5 rounded-lg border bg-card/60 hover:bg-accent/40 transition-colors">
-      {/* Header Badges */}
-      <div className="flex items-start justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <Badge
-            variant="outline"
-            className={`font-semibold px-2 py-0.5 text-xs ${
-              moment.score ? getVmsColor(moment.score.classification) : ""
-            }`}
+    <article className="flex flex-col gap-3 rounded-lg border border-border bg-muted/25 p-4 transition-colors hover:bg-muted/45">
+      {/* Header row */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs font-medium tabular-nums ${getVmsTone(vmsValue)}`}
           >
-            VMS {moment.score?.vms_score.toFixed(1) ?? "0.0"} · {moment.score?.classification ?? "N/A"}
-          </Badge>
-          <Badge variant="outline" className={`text-[11px] ${primaryMeta.badgeClass}`}>
-            {primaryMeta.icon} {primaryMeta.label}
-          </Badge>
+            {vmsValue.toFixed(1)}
+            <span className="font-sans text-[11px] opacity-80">
+              · {moment.score?.classification ?? "Sin calificar"}
+            </span>
+          </span>
+
+          <span className={`inline-flex items-center gap-1 text-xs font-medium ${primaryMeta.color}`}>
+            <PrimaryIcon className="h-3.5 w-3.5" />
+            {primaryMeta.label}
+          </span>
+
           {secondaryMeta && (
-            <Badge variant="outline" className="text-[10px] bg-muted/60 text-muted-foreground border-border">
-              +{secondaryMeta.icon} {secondaryMeta.label}
-            </Badge>
+            <span className="text-xs text-muted-foreground">
+              + {secondaryMeta.label}
+            </span>
           )}
+
           {hasClip && (
-            <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 font-semibold">
-              🎬 Clip Creado
-            </Badge>
+            <span className="inline-flex items-center gap-1 rounded-md border border-signal-ready/30 bg-signal-ready/10 px-1.5 py-0.5 text-[11px] font-medium text-[#7ee2a8]">
+              <CheckCircle2 className="h-3 w-3" />
+              Clip listo
+            </span>
           )}
         </div>
-        <span className="text-xs text-muted-foreground font-mono shrink-0">
-          ⏱️ Peak {peakTime} ({durationMinSec})
+
+        <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground shrink-0 tabular-nums">
+          <Clock className="h-3 w-3" />
+          {peakTime}
         </span>
       </div>
 
-      {/* Summary Label */}
+      {/* Summary */}
       {moment.summary_label && (
-        <p className="text-xs font-medium text-foreground/90 bg-muted/40 px-2 py-1 rounded">
-          {moment.summary_label}
-        </p>
+        <p className="text-sm text-foreground/90 leading-snug">{moment.summary_label}</p>
       )}
 
-      {/* Telemetry Breakdown */}
-      <div className="grid grid-cols-4 gap-2 text-xs text-muted-foreground py-1 border-y border-border/50 text-center">
+      {/* Key metrics */}
+      <div className="grid grid-cols-4 gap-3 border-y border-border/70 py-2.5 text-left">
         <div>
-          <span className="block text-[10px] uppercase font-bold text-foreground/70">Mensajes</span>
-          <span className="font-semibold text-foreground">{moment.total_messages}</span>
-          <span className="text-[10px] block opacity-75">{moment.peak_mps.toFixed(1)} msg/s</span>
+          <span className="block text-[11px] text-muted-foreground">Mensajes</span>
+          <span className="text-sm font-semibold tabular-nums">{moment.total_messages}</span>
+          <span className="block text-[11px] text-muted-foreground tabular-nums">
+            {moment.peak_mps.toFixed(1)} / s
+          </span>
         </div>
         <div>
-          <span className="block text-[10px] uppercase font-bold text-foreground/70">Usuarios</span>
-          <span className="font-semibold text-foreground">{moment.unique_users}</span>
-          <span className="text-[10px] block opacity-75">únicos</span>
+          <span className="block text-[11px] text-muted-foreground">Usuarios</span>
+          <span className="text-sm font-semibold tabular-nums">{moment.unique_users}</span>
+          <span className="block text-[11px] text-muted-foreground">únicos</span>
         </div>
         <div>
-          <span className="block text-[10px] uppercase font-bold text-foreground/70">Z-Score</span>
-          <span className="font-semibold text-purple-600 dark:text-purple-400">
+          <span className="block text-[11px] text-muted-foreground">Desviación</span>
+          <span className="text-sm font-semibold tabular-nums">
             +{moment.peak_z_score?.toFixed(1) ?? "2.0"}σ
           </span>
-          <span className="text-[10px] block opacity-75">desviación</span>
+          <span className="block text-[11px] text-muted-foreground">sobre base</span>
         </div>
         <div>
-          <span className="block text-[10px] uppercase font-bold text-foreground/70">Estado</span>
-          <span className="capitalize font-medium text-foreground">{moment.status}</span>
+          <span className="block text-[11px] text-muted-foreground">Duración</span>
+          <span className="text-sm font-semibold tabular-nums">{moment.duration_seconds} s</span>
+          <span className="block text-[11px] text-muted-foreground">del pico</span>
         </div>
       </div>
 
-      {/* Emotion Counters & Keywords */}
-      <div className="flex items-center justify-between text-xs flex-wrap gap-1.5">
-        <div className="flex items-center gap-2">
+      {/* Emotion counts + top keywords */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-3 tabular-nums">
           {(moment.laugh_count ?? 0) > 0 && (
-            <span className="text-[11px] text-amber-500 font-medium">😂 {moment.laugh_count}</span>
+            <span className="inline-flex items-center gap-1 text-signal-amber">
+              <Laugh className="h-3.5 w-3.5" />
+              {moment.laugh_count}
+            </span>
           )}
           {(moment.hype_count ?? 0) > 0 && (
-            <span className="text-[11px] text-red-500 font-medium">🔥 {moment.hype_count}</span>
+            <span className="inline-flex items-center gap-1 text-signal-live">
+              <Flame className="h-3.5 w-3.5" />
+              {moment.hype_count}
+            </span>
           )}
           {(moment.shock_count ?? 0) > 0 && (
-            <span className="text-[11px] text-cyan-500 font-medium">😱 {moment.shock_count}</span>
+            <span className="inline-flex items-center gap-1 text-signal-info">
+              <Sparkles className="h-3.5 w-3.5" />
+              {moment.shock_count}
+            </span>
           )}
           {(moment.clip_request_count ?? 0) > 0 && (
-            <span className="text-[11px] text-purple-500 font-medium">🎬 {moment.clip_request_count}</span>
+            <span className="inline-flex items-center gap-1 text-foreground">
+              <Clapperboard className="h-3.5 w-3.5" />
+              {moment.clip_request_count}
+            </span>
           )}
         </div>
 
         {moment.top_keywords && moment.top_keywords.length > 0 && (
-          <div className="flex items-center gap-1 flex-wrap">
+          <div className="flex flex-wrap items-center gap-1.5">
             {moment.top_keywords.slice(0, 4).map((kw) => (
-              <Badge key={kw} variant="secondary" className="text-[10px] px-1.5 py-0 font-mono">
-                #{kw}
-              </Badge>
+              <span
+                key={kw}
+                className="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+              >
+                {kw}
+              </span>
             ))}
           </div>
         )}
       </div>
 
-      {/* VMS Formula Breakdown */}
-      {moment.score && (
-        <div className="flex flex-col gap-1 text-[11px] text-muted-foreground pt-1">
-          <div className="flex justify-between items-center text-[10px]">
-            <span>Desglose Viral Moment Score (VMS)</span>
-            <span className="font-mono text-[10px]">0.3M + 0.2U + 0.2R + 0.2S + 0.1P</span>
+      {/* Secondary details toggles */}
+      <div className="flex flex-wrap items-center gap-4 text-xs">
+        {moment.score && (
+          <button
+            type="button"
+            onClick={() => setShowBreakdown(!showBreakdown)}
+            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          >
+            {showBreakdown ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            Desglose VMS
+          </button>
+        )}
+
+        {moment.sample_messages && moment.sample_messages.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowSamples(!showSamples)}
+            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          >
+            {showSamples ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            Mensajes clave ({moment.sample_messages.length})
+          </button>
+        )}
+      </div>
+
+      {showBreakdown && moment.score && (
+        <div className="grid grid-cols-5 gap-1.5 rounded-md border border-border bg-background/60 p-2 text-center text-xs tabular-nums">
+          <div>
+            <span className="block text-[10px] text-muted-foreground">Volumen</span>
+            <span className="font-mono font-medium">{moment.score.m_score.toFixed(0)}</span>
           </div>
-          <div className="grid grid-cols-5 gap-1.5 text-center font-mono">
-            <div className="bg-muted/60 rounded px-1 py-0.5" title="M: Mensajes y despegue de volumen">
-              <span className="block text-[9px] text-muted-foreground">M (Vol)</span>
-              <span className="font-semibold">{moment.score.m_score.toFixed(0)}</span>
-            </div>
-            <div className="bg-muted/60 rounded px-1 py-0.5" title="U: Participación de usuarios únicos">
-              <span className="block text-[9px] text-muted-foreground">U (Users)</span>
-              <span className="font-semibold">{moment.score.u_score.toFixed(0)}</span>
-            </div>
-            <div className="bg-muted/60 rounded px-1 py-0.5" title="R: Ratio de reacciones y emociones">
-              <span className="block text-[9px] text-muted-foreground">R (React)</span>
-              <span className="font-semibold">{moment.score.r_score.toFixed(0)}</span>
-            </div>
-            <div className="bg-muted/60 rounded px-1 py-0.5" title="S: Solicitudes de clips y cheers">
-              <span className="block text-[9px] text-muted-foreground">S (Clips)</span>
-              <span className="font-semibold">{moment.score.s_score.toFixed(0)}</span>
-            </div>
-            <div className="bg-muted/60 rounded px-1 py-0.5" title="P: Persistencia temporal de la reacción">
-              <span className="block text-[9px] text-muted-foreground">P (Persist)</span>
-              <span className="font-semibold">{moment.score.p_score.toFixed(0)}</span>
-            </div>
+          <div>
+            <span className="block text-[10px] text-muted-foreground">Usuarios</span>
+            <span className="font-mono font-medium">{moment.score.u_score.toFixed(0)}</span>
+          </div>
+          <div>
+            <span className="block text-[10px] text-muted-foreground">Reacción</span>
+            <span className="font-mono font-medium">{moment.score.r_score.toFixed(0)}</span>
+          </div>
+          <div>
+            <span className="block text-[10px] text-muted-foreground">Clips</span>
+            <span className="font-mono font-medium">{moment.score.s_score.toFixed(0)}</span>
+          </div>
+          <div>
+            <span className="block text-[10px] text-muted-foreground">Duración</span>
+            <span className="font-mono font-medium">{moment.score.p_score.toFixed(0)}</span>
           </div>
         </div>
       )}
 
-      {/* Sample Messages Preview */}
-      {moment.sample_messages && moment.sample_messages.length > 0 && (
-        <div className="flex flex-col gap-1 pt-1">
-          <button
-            type="button"
-            onClick={() => setShowSamples(!showSamples)}
-            className="text-[11px] text-purple-600 dark:text-purple-400 hover:underline text-left flex items-center gap-1 font-medium"
-          >
-            <span>{showSamples ? "▼ Ocultar reacciones del chat" : "▶ Ver reacciones clave del chat"}</span>
-            <span className="text-muted-foreground text-[10px]">({moment.sample_messages.length})</span>
-          </button>
-          {showSamples && (
-            <div className="flex flex-col gap-1 bg-zinc-950 p-2 rounded border border-zinc-800 text-[11px] font-sans">
-              {moment.sample_messages.map((sm, idx) => (
-                <div key={idx} className="flex items-baseline gap-1.5 leading-snug">
-                  <span className="font-bold text-xs shrink-0" style={{ color: sm.color || "#bf80ff" }}>
-                    {sm.user}:
-                  </span>
-                  <span className="text-zinc-200 break-words">{sm.text}</span>
-                </div>
-              ))}
+      {showSamples && moment.sample_messages && (
+        <div className="flex flex-col gap-1 rounded-md border border-border bg-[#0b0c0e] p-2.5 text-xs">
+          {moment.sample_messages.map((sm, idx) => (
+            <div key={idx} className="flex items-baseline gap-1.5 leading-snug">
+              <span
+                className="font-semibold shrink-0"
+                style={{ color: sm.color && sm.color !== "#000000" ? sm.color : "#e5e7eb" }}
+              >
+                {sm.user}:
+              </span>
+              <span className="text-foreground/85 break-words">{sm.text}</span>
             </div>
-          )}
+          ))}
         </div>
       )}
 
       {/* Actions */}
-      <div className="pt-1 flex justify-end items-center gap-2">
+      <div className="flex items-center justify-end gap-2 pt-1">
         {hasClip ? (
           <>
             {moment.clip_url && (
@@ -223,38 +267,37 @@ function MomentCardItem({
                 href={moment.clip_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs h-7 px-2.5 rounded-md gap-1 bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center font-medium transition-colors"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-signal-ready px-3 text-xs font-medium text-white hover:bg-signal-ready/90 transition-colors"
               >
-                <span>▶️</span>
-                <span>Ver Clip Creado</span>
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Ver clip
               </a>
             )}
             <Button
               size="sm"
               variant="outline"
               disabled={isGeneratingClip}
-              className="text-[11px] h-7 px-2 border-border/60 hover:bg-muted"
+              className="h-8 text-xs"
               onClick={() => onGenerateClip(moment.id, channelId, true)}
-              title="Volver a generar o actualizar este clip en la biblioteca"
+              title={`Regenerar clip de ${clipDurationPreset} segundos`}
             >
-              <span>🔄</span>
-              <span>{isGeneratingClip ? "..." : "Re-crear"}</span>
+              <RefreshCw className={`h-3.5 w-3.5 ${isGeneratingClip ? "animate-spin" : ""}`} />
+              {isGeneratingClip ? "Creando..." : `Re-crear (${clipDurationPreset} s)`}
             </Button>
           </>
         ) : (
           <Button
             size="sm"
-            variant="default"
-            className="text-xs h-7 gap-1 bg-purple-600 hover:bg-purple-700 text-white"
+            className="h-8 bg-signal-live px-3 text-xs font-medium text-white hover:bg-signal-live/90"
             disabled={isGeneratingClip}
             onClick={() => onGenerateClip(moment.id, channelId, false)}
           >
-            <span>✂️</span>
-            <span>{isGeneratingClip ? "Generando..." : "Crear Clip"}</span>
+            <Scissors className="h-3.5 w-3.5" />
+            {isGeneratingClip ? "Creando..." : `Crear clip (${clipDurationPreset} s)`}
           </Button>
         )}
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -273,17 +316,14 @@ export function DetectedMomentsCard({
       ? propActiveChannelId
       : internalChannelId || (channels && channels.length > 0 ? channels[0].id : null);
 
-  const handleSelect = (id: string) => {
-    setInternalChannelId(id);
-    if (onSelectChannel) {
-      onSelectChannel(id);
-    }
-  };
-
-  const { data: moments, isPending: loadingMoments } = useChannelMoments(activeChannelId);
+  const { data: moments, isLoading: loadingMoments } = useChannelMoments(activeChannelId);
   const detectMutation = useDetectMoments();
   const createClipMutation = useCreateClip();
-  const [clipDurationPreset, setClipDurationPreset] = useState<30 | 50 | 60>(50);
+  const [clipDurationPreset, setClipDurationPreset] = useState<30 | 50 | 60>(60);
+
+  // Keep prop unused-warning clean if parent passes callback
+  void onSelectChannel;
+  void setInternalChannelId;
 
   const handleDetect = () => {
     if (!activeChannelId) return;
@@ -291,115 +331,133 @@ export function DetectedMomentsCard({
   };
 
   const handleGenerateClip = (momentId: string, channelId: string, force: boolean = false) => {
-    let lead = 20;
-    let tail = 30;
+    let lead = 25;
+    let tail = 35;
     if (clipDurationPreset === 30) {
       lead = 15;
       tail = 15;
-    } else if (clipDurationPreset === 60) {
-      lead = 25;
-      tail = 35;
+    } else if (clipDurationPreset === 50) {
+      lead = 20;
+      tail = 30;
     }
     createClipMutation.mutate({
       momentId,
       channelId,
       leadSeconds: lead,
       tailSeconds: tail,
+      durationSeconds: clipDurationPreset,
       force,
     });
   };
 
   return (
-    <Card className="w-full text-left">
-      <CardHeader className="flex flex-row items-center justify-between pb-3 flex-wrap gap-2">
-        <div>
-          <CardTitle className="text-xl flex items-center gap-2">
-            <span>⚡ Momentos Virales Detectados (VMS)</span>
+    <Card className="w-full">
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-border pb-4">
+        <div className="space-y-1">
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <span>Momentos detectados</span>
             {moments && moments.length > 0 && (
-              <Badge variant="secondary" className="font-mono text-xs">
+              <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground tabular-nums">
                 {moments.length}
-              </Badge>
+              </span>
             )}
           </CardTitle>
-          <CardDescription>
-            Clustering inteligente de anomalías, categorización de emociones (risas, hype, shock) y cálculo de Viral Moment Score.
+          <CardDescription className="text-xs">
+            Picos de risas, hype o sorpresa encontrados en el chat. Elige la duración antes de crear el clip.
           </CardDescription>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Quick Clip Duration Selector */}
-          <div className="flex items-center gap-1 bg-muted/60 px-2 py-1 rounded-lg border text-xs">
-            <span className="text-[11px] font-medium text-muted-foreground mr-0.5">⏱️ Duración:</span>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div
+            role="group"
+            aria-label="Duración del clip"
+            className="inline-flex items-center rounded-lg border border-border bg-muted/60 p-0.5 text-xs"
+          >
             {([30, 50, 60] as const).map((dur) => (
               <button
                 key={dur}
                 type="button"
                 onClick={() => setClipDurationPreset(dur)}
-                className={`px-2 py-0.5 rounded text-xs font-semibold transition-all ${
+                className={`rounded-md px-2.5 py-1 font-medium tabular-nums transition-colors cursor-pointer ${
                   clipDurationPreset === dur
-                    ? "bg-purple-600 text-white shadow-sm"
+                    ? "bg-card text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
+                title={
+                  dur === 60
+                    ? "60 segundos: máximo permitido por Twitch"
+                    : `${dur} segundos`
+                }
               >
-                {dur}s
+                {dur} s
               </button>
             ))}
           </div>
 
-          {channels && channels.length > 1 && (
-            <select
-              aria-label="Seleccionar canal"
-              value={activeChannelId ?? ""}
-              onChange={(e) => handleSelect(e.target.value)}
-              className="text-xs bg-background border border-input rounded-md px-2 py-1"
-            >
-              {channels.map((c) => (
-                <option key={c.id} value={c.id}>
-                  @{c.broadcaster_login}
-                </option>
-              ))}
-            </select>
-          )}
-
           <Button
             size="sm"
+            variant="outline"
             onClick={handleDetect}
             disabled={!activeChannelId || detectMutation.isPending}
-            className="text-xs bg-purple-600 hover:bg-purple-700 text-white"
+            className="h-8 text-xs"
           >
-            {detectMutation.isPending ? "Analizando..." : "🔍 Ejecutar Detección"}
+            <Search className="h-3.5 w-3.5" />
+            {detectMutation.isPending ? "Analizando..." : "Detectar momentos"}
           </Button>
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-3 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>
+            {clipDurationPreset === 60
+              ? "Duración seleccionada: 60 s (máximo oficial de Twitch)."
+              : `Duración seleccionada: ${clipDurationPreset} s (máximo en Twitch: 60 s).`}
+          </span>
+          <span className="font-mono text-[11px] tabular-nums">
+            {clipDurationPreset === 60
+              ? "25 s antes + 35 s después"
+              : clipDurationPreset === 50
+                ? "20 s antes + 30 s después"
+                : "15 s antes + 15 s después"}
+          </span>
+        </div>
+
         {createClipMutation.isSuccess && createClipMutation.data && (
           <div
-            className={`p-2.5 rounded-md text-xs border flex items-center justify-between ${
+            className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${
               createClipMutation.data.status === "restricted"
-                ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
-                : "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                ? "border-signal-amber/30 bg-signal-amber/10 text-[#f2c45a]"
+                : "border-signal-ready/30 bg-signal-ready/10 text-[#7ee2a8]"
             }`}
           >
-            <span>
-              {createClipMutation.data.status === "restricted"
-                ? "⚠️ Momento registrado en la biblioteca. Nota: Este canal restringe los clips vía API a seguidores/suscriptores. Usa 'Abrir Stream (Alt+X)' para recortarlo."
-                : "✅ ¡Clip solicitado con éxito! Los servidores de Twitch lo están procesando en la Biblioteca de Clips arriba."}
-            </span>
+            <div className="flex items-center gap-2">
+              {createClipMutation.data.status === "restricted" ? (
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              )}
+              <span>
+                {createClipMutation.data.status === "restricted"
+                  ? "Este canal restringe los clips por API a seguidores o suscriptores. Abre el stream en Twitch y usa Alt+X."
+                  : `Clip de ${createClipMutation.data.duration_seconds} s solicitado. Twitch tarda entre 10 y 20 s en procesarlo.`}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => createClipMutation.reset()}
-              className="text-xs font-bold ml-2 opacity-70 hover:opacity-100"
+              aria-label="Cerrar aviso"
+              className="opacity-70 hover:opacity-100 cursor-pointer"
             >
-              ✕
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
 
         {createClipMutation.isError && (
-          <div className="p-2.5 rounded-md text-xs border bg-destructive/10 border-destructive/30 text-destructive flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-signal-live/30 bg-signal-live/10 px-3 py-2 text-xs text-[#ff8589]">
             <span>
-              ❌ Error al solicitar el clip:{" "}
+              No se pudo crear el clip:{" "}
               {createClipMutation.error instanceof Error
                 ? createClipMutation.error.message
                 : "Error desconocido"}
@@ -407,27 +465,30 @@ export function DetectedMomentsCard({
             <button
               type="button"
               onClick={() => createClipMutation.reset()}
-              className="text-xs font-bold ml-2 opacity-70 hover:opacity-100"
+              aria-label="Cerrar error"
+              className="opacity-70 hover:opacity-100 cursor-pointer"
             >
-              ✕
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
 
         {loadingMoments ? (
-          <div className="text-center py-8 text-sm text-muted-foreground">
-            Cargando momentos virales...
+          <div className="py-10 text-center text-sm text-muted-foreground">
+            Cargando momentos del canal...
           </div>
         ) : !moments || moments.length === 0 ? (
-          <div className="text-center py-8 text-sm text-muted-foreground border border-dashed rounded-lg p-6 space-y-2">
-            <div className="text-3xl">🎯</div>
-            <p className="font-semibold text-foreground">No se han detectado momentos virales para este canal aún.</p>
+          <div className="rounded-lg border border-dashed border-border px-6 py-10 text-center space-y-1.5">
+            <p className="text-sm font-medium text-foreground">
+              Todavía no hay momentos detectados
+            </p>
             <p className="text-xs text-muted-foreground max-w-md mx-auto">
-              Cuando el chat experimente picos de risas, hype o pedidos de clips, el motor los agrupará y puntuará aquí automáticamente. También puedes pulsar <strong>Ejecutar Detección</strong> para analizar las ventanas estadísticas acumuladas.
+              Cuando el chat tenga un pico de mensajes o reacciones aparecerá aquí. También puedes pulsar{" "}
+              <strong className="text-foreground">Detectar momentos</strong> para analizar la última hora.
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[500px] overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 max-h-[540px] overflow-y-auto pr-1">
             {moments.map((moment) => (
               <MomentCardItem
                 key={moment.id}
@@ -438,6 +499,7 @@ export function DetectedMomentsCard({
                   createClipMutation.isPending &&
                   createClipMutation.variables?.momentId === moment.id
                 }
+                clipDurationPreset={clipDurationPreset}
               />
             ))}
           </div>

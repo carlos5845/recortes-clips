@@ -22,7 +22,7 @@ async def test_dashboard_summary_and_settings(
     assert resp_settings.status_code == 200
     settings = resp_settings.json()
     assert settings["min_z_score"] == 2.5
-    assert settings["default_clip_duration"] == 30
+    assert settings["default_clip_duration"] == 60
     assert settings["min_vms_score"] == 70.0
     assert settings["auto_generate_clips"] is True
 

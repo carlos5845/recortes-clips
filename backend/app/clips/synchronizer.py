@@ -32,8 +32,8 @@ class TemporalSynchronizer:
     def __init__(
         self,
         default_latency_seconds: float = 4.5,
-        default_lead_seconds: int = 15,
-        default_tail_seconds: int = 15,
+        default_lead_seconds: int = 25,
+        default_tail_seconds: int = 35,
         min_clip_duration: int = 10,
         max_clip_duration: int = 60,
     ) -> None:

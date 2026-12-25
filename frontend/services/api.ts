@@ -173,15 +173,22 @@ export function refreshClipStatus(clipId: string): Promise<Clip> {
 
 export function createClipFromMoment(
   momentId: string,
-  options?: { customTitle?: string; leadSeconds?: number; tailSeconds?: number; force?: boolean }
+  options?: {
+    customTitle?: string;
+    leadSeconds?: number;
+    tailSeconds?: number;
+    durationSeconds?: number;
+    force?: boolean;
+  }
 ): Promise<Clip> {
   return apiFetch<Clip>(`/api/v1/moments/${momentId}/create-clip`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       custom_title: options?.customTitle,
-      lead_seconds: options?.leadSeconds ?? 15,
-      tail_seconds: options?.tailSeconds ?? 20,
+      lead_seconds: options?.leadSeconds ?? 25,
+      tail_seconds: options?.tailSeconds ?? 35,
+      duration_seconds: options?.durationSeconds ?? 60,
       force: options?.force ?? false,
     }),
   });

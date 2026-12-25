@@ -1,15 +1,28 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
+import { RefreshCw } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useHealth } from "@/hooks/use-health";
 import { API_URL } from "@/services/api";
 import type { DependencyStatus } from "@/types/health";
 
-function StatusBadge({ status }: { status: DependencyStatus | "unreachable" | "loading" }) {
-  const variant = status === "ok" ? "default" : status === "loading" ? "secondary" : "destructive";
-  return <Badge variant={variant}>{status}</Badge>;
+function StatusDot({ status }: { status: DependencyStatus | "unreachable" | "loading" }) {
+  const isOk = status === "ok";
+  const isLoading = status === "loading";
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span
+        className={`h-2 w-2 rounded-full ${
+          isOk ? "bg-signal-ready" : isLoading ? "bg-signal-amber" : "bg-signal-live"
+        }`}
+      />
+      <span className={isOk ? "text-foreground/90" : isLoading ? "text-[#f2c45a]" : "text-[#ff8589]"}>
+        {isOk ? "Activo" : isLoading ? "Comprobando" : "Sin conexión"}
+      </span>
+    </span>
+  );
 }
 
 export function HealthStatusCard() {
@@ -20,28 +33,33 @@ export function HealthStatusCard() {
   const redis = data?.redis ?? (isPending ? "loading" : "unreachable");
 
   return (
-    <Card className="w-full max-w-md">
-      <CardHeader>
-        <CardTitle>Estado del sistema</CardTitle>
-        <CardDescription>
-          Backend en <code>{API_URL}</code>
-        </CardDescription>
+    <Card className="w-full">
+      <CardHeader className="border-b border-border pb-3">
+        <CardTitle className="text-sm font-semibold">Estado del servicio</CardTitle>
+        <CardDescription className="truncate font-mono text-[11px]">{API_URL}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-2.5 pt-1 text-xs">
         <div className="flex items-center justify-between">
-          <span>Backend (FastAPI)</span>
-          <StatusBadge status={backend} />
+          <span className="text-muted-foreground">API (FastAPI)</span>
+          <StatusDot status={backend} />
         </div>
         <div className="flex items-center justify-between">
-          <span>Base de datos (PostgreSQL)</span>
-          <StatusBadge status={db} />
+          <span className="text-muted-foreground">Base de datos</span>
+          <StatusDot status={db} />
         </div>
         <div className="flex items-center justify-between">
-          <span>Cola (Redis)</span>
-          <StatusBadge status={redis} />
+          <span className="text-muted-foreground">Cola (Redis)</span>
+          <StatusDot status={redis} />
         </div>
-        <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
-          {isFetching ? "Comprobando..." : "Comprobar de nuevo"}
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-1 h-7 text-xs"
+          onClick={() => refetch()}
+          disabled={isFetching}
+        >
+          <RefreshCw className={`h-3 w-3 ${isFetching ? "animate-spin" : ""}`} />
+          {isFetching ? "Comprobando..." : "Comprobar estado"}
         </Button>
       </CardContent>
     </Card>

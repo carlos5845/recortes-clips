@@ -47,8 +47,9 @@ class ClipGenerator:
         moment_id: uuid.UUID,
         user_token: str | None = None,
         custom_title: str | None = None,
-        lead_seconds: int = 15,
-        tail_seconds: int = 20,
+        lead_seconds: int = 25,
+        tail_seconds: int = 35,
+        duration_seconds: int | None = None,
         force: bool = False,
     ) -> Clip:
         # 1. Fetch moment with channel & stream
@@ -57,11 +58,24 @@ class ClipGenerator:
         if not moment:
             raise ValueError(f"Moment {moment_id} not found")
 
+        # Resolve duration and timing buffers
+        if duration_seconds is not None:
+            clamped_dur = max(5, min(60, int(duration_seconds)))
+            lead_seconds = max(5, int(clamped_dur * 0.4))
+            tail_seconds = clamped_dur - lead_seconds
+
+        target_duration = duration_seconds if duration_seconds is not None else (lead_seconds + tail_seconds)
+
         # Check if clip already exists for this moment
         existing_clip_res = await db.execute(select(Clip).where(Clip.moment_id == moment_id))
         existing_clip = existing_clip_res.scalar_one_or_none()
         if existing_clip:
-            if force:
+            is_different_duration = (
+                duration_seconds is not None and abs(existing_clip.duration_seconds - target_duration) >= 5
+            )
+            should_recreate = force or existing_clip.status in ("restricted", "error", "failed") or is_different_duration
+
+            if should_recreate:
                 await db.delete(existing_clip)
                 await db.commit()
             else:
@@ -96,6 +110,8 @@ class ClipGenerator:
             tail_seconds=tail_seconds,
         )
 
+        effective_duration = duration_seconds if duration_seconds is not None else timing.duration_seconds
+
         title = custom_title or self.generate_clip_title(moment, channel.broadcaster_name)
         vms_val = moment.score.vms_score if moment.score else None
 
@@ -128,6 +144,7 @@ class ClipGenerator:
                     broadcaster_id=channel.twitch_channel_id,
                     broadcaster_login=channel.broadcaster_login,
                     user_token=resolved_token,
+                    duration_seconds=effective_duration,
                 )
             except Exception as exc:
                 logger.warning(
@@ -145,6 +162,7 @@ class ClipGenerator:
                     f"https://static-cdn.jtvnw.net/previews-ttv/live_user_"
                     f"{channel.broadcaster_login}-480x272.jpg"
                 ),
+                "duration_seconds": effective_duration,
                 "clip_type": "twitch_api_simulated",
                 "status": "completed",
             }
@@ -190,11 +208,19 @@ class ClipGenerator:
         return clip
 
     async def _call_twitch_helix_create_clip(
-        self, broadcaster_id: str, broadcaster_login: str, user_token: str
+        self,
+        broadcaster_id: str,
+        broadcaster_login: str,
+        user_token: str,
+        duration_seconds: int | float = 60,
     ) -> dict[str, Any]:
         """Calls Helix POST /clips to trigger a clip, returning immediately with status."""
         settings = get_settings()
-        url = f"https://api.twitch.tv/helix/clips?broadcaster_id={broadcaster_id}&has_delay=false"
+        clamped_duration = max(5, min(60, int(round(duration_seconds or 60))))
+        url = (
+            f"https://api.twitch.tv/helix/clips?broadcaster_id={broadcaster_id}"
+            f"&has_delay=false&duration={clamped_duration}"
+        )
         preview_thumb = f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{broadcaster_login}-480x272.jpg"
 
         async with httpx.AsyncClient(timeout=10.0) as client:
@@ -221,6 +247,7 @@ class ClipGenerator:
                     "thumbnail_url": preview_thumb,
                     "clip_type": "twitch_restricted",
                     "status": "restricted",
+                    "duration_seconds": clamped_duration,
                     "error_message": f"{user_msg} Puedes abrir el stream en Twitch y recortar con Alt+X.",
                 }
 
@@ -232,6 +259,7 @@ class ClipGenerator:
                     "thumbnail_url": preview_thumb,
                     "clip_type": "twitch_offline",
                     "status": "restricted",
+                    "duration_seconds": clamped_duration,
                     "error_message": "El canal no se encuentra transmitiendo en vivo actualmente en Twitch.",
                 }
 
@@ -252,7 +280,8 @@ class ClipGenerator:
                     "thumbnail_url": preview_thumb,
                     "clip_type": "twitch_api",
                     "status": "processing",
-                    "error_message": "Codificando en servidores de Twitch (10-20 segundos)...",
+                    "duration_seconds": clamped_duration,
+                    "error_message": f"Codificando fragmento ({clamped_duration}s) en Twitch (10-20 segundos)...",
                     "needs_background_poll": True,
                 }
 
@@ -286,7 +315,7 @@ class ClipGenerator:
                                     c.url = meta.get("url") or c.url
                                     c.thumbnail_url = meta.get("thumbnail_url") or c.thumbnail_url
                                     c.embed_url = meta.get("embed_url") or c.embed_url
-                                    c.duration_seconds = int(meta.get("duration", c.duration_seconds))
+                                    c.duration_seconds = int(round(float(meta.get("duration", c.duration_seconds))))
                                     c.status = "completed"
                                     c.error_message = None
                                     await bg_db.commit()

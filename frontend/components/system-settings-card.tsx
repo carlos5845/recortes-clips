@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Check, Save } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSystemSettings, useUpdateSystemSettings } from "@/hooks/use-dashboard";
@@ -49,26 +49,15 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
   };
 
   return (
-    <div className="space-y-5 text-left">
-      {savedSuccess && (
-        <div className="flex justify-end">
-          <Badge variant="outline" className="bg-green-500/10 text-green-700 dark:text-green-300 border-green-500/30 text-xs">
-            ✓ Configuración del motor actualizada correctamente
-          </Badge>
-        </div>
-      )}
-
-      {/* Section 1: Statistical Sensitivity */}
-      <div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
-          1. Sensibilidad y Detección de Anomalías
-        </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 text-xs">
-          {/* Z-Score */}
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between">
-              <span>Umbral Z-Score (+σ)</span>
-              <span className="font-mono text-purple-600 dark:text-purple-400 font-bold">
+    <div className="space-y-6">
+      {/* Section 1 */}
+      <div className="space-y-3">
+        <h3 className="text-xs font-semibold text-prussian-blue-950">Detección de picos</h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+          <div className="flex flex-col gap-2 rounded-xl bg-dusty-grape-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950">
+              <span>Umbral de desviación</span>
+              <span className="font-mono tabular-nums text-dusty-grape-700">
                 +{minZScore.toFixed(1)}σ
               </span>
             </label>
@@ -79,20 +68,17 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
               step="0.1"
               value={minZScore}
               onChange={(e) => setMinZScore(parseFloat(e.target.value))}
-              className="w-full accent-purple-600 cursor-pointer"
+              className="w-full accent-prussian-blue-900 cursor-pointer"
             />
-            <span className="text-[10px] text-muted-foreground">
-              Desviación estadística sobre la media móvil robusta (MAD). Valores bajos (+1.8σ) detectan más momentos; altos (+3.0σ) solo picos extremos.
+            <span className="text-[11px] text-dusty-grape-600">
+              Valores bajos (+1.8σ) detectan más picos; altos (+3.0σ) solo picos extremos.
             </span>
           </div>
 
-          {/* Min Messages Per Window */}
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between">
-              <span>Mensajes Mínimos (Ventana 10s)</span>
-              <span className="font-mono text-purple-600 dark:text-purple-400 font-bold">
-                {minMsgs} msgs
-              </span>
+          <div className="flex flex-col gap-2 rounded-xl bg-dusty-grape-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950">
+              <span>Mensajes mínimos (10 s)</span>
+              <span className="font-mono tabular-nums text-dusty-grape-700">{minMsgs}</span>
             </label>
             <input
               type="range"
@@ -101,20 +87,17 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
               step="1"
               value={minMsgs}
               onChange={(e) => setMinMsgs(parseInt(e.target.value, 10))}
-              className="w-full accent-purple-600 cursor-pointer"
+              className="w-full accent-prussian-blue-900 cursor-pointer"
             />
-            <span className="text-[10px] text-muted-foreground">
-              Filtro de ruido: descarta ventanas con actividad insignificante para evitar falsos positivos en chats lentos.
+            <span className="text-[11px] text-dusty-grape-600">
+              Cantidad mínima de mensajes en una ventana para considerarla pico.
             </span>
           </div>
 
-          {/* Min Unique Chatters (Anti-Spam) */}
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between">
-              <span>Usuarios Únicos (Anti-Spam)</span>
-              <span className="font-mono text-purple-600 dark:text-purple-400 font-bold">
-                {minChatters} usuarios
-              </span>
+          <div className="flex flex-col gap-2 rounded-xl bg-dusty-grape-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950">
+              <span>Usuarios distintos</span>
+              <span className="font-mono tabular-nums text-dusty-grape-700">{minChatters}</span>
             </label>
             <input
               type="range"
@@ -123,26 +106,25 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
               step="1"
               value={minChatters}
               onChange={(e) => setMinChatters(parseInt(e.target.value, 10))}
-              className="w-full accent-purple-600 cursor-pointer"
+              className="w-full accent-prussian-blue-900 cursor-pointer"
             />
-            <span className="text-[10px] text-muted-foreground">
-              Requiere que el pico provenga de múltiples personas distintas, bloqueando el spam aislado de 1 o 2 usuarios.
+            <span className="text-[11px] text-dusty-grape-600">
+              Evita falsas alarmas causadas por spam de una o dos personas.
             </span>
           </div>
         </div>
       </div>
 
-      {/* Section 2: Emotion and Viral Moment Score */}
-      <div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
-          2. Criterios de Emoción y Puntuación Viral (VMS)
-        </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 text-xs">
-          {/* Emotion Burst Ratio */}
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between">
-              <span>Ratio Ráfaga Emocional</span>
-              <span className="font-mono text-amber-600 dark:text-amber-400 font-bold">
+      {/* Section 2 */}
+      <div className="space-y-3">
+        <h3 className="text-xs font-semibold text-prussian-blue-950">
+          Reacciones y puntuación VMS
+        </h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+          <div className="flex flex-col gap-2 rounded-xl bg-prussian-blue-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950">
+              <span>Ráfaga emocional</span>
+              <span className="font-mono tabular-nums text-prussian-blue-700">
                 {emotionBurstRatio}%
               </span>
             </label>
@@ -153,18 +135,17 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
               step="5"
               value={emotionBurstRatio}
               onChange={(e) => setEmotionBurstRatio(parseInt(e.target.value, 10))}
-              className="w-full accent-amber-600 cursor-pointer"
+              className="w-full accent-prussian-blue-600 cursor-pointer"
             />
-            <span className="text-[10px] text-muted-foreground">
-              Porcentaje de mensajes con risas (jajaja, KEKW), hype (POG, vamos) o sorpresa (WTF, OMG) que valida un momento aunque el volumen sea moderado.
+            <span className="text-[11px] text-prussian-blue-700">
+              Porcentaje de mensajes con risas, hype o sorpresa que valida el pico.
             </span>
           </div>
 
-          {/* VMS Threshold */}
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between">
-              <span>Puntuación Mínima VMS</span>
-              <span className="font-mono text-blue-600 dark:text-blue-400 font-bold">
+          <div className="flex flex-col gap-2 rounded-xl bg-prussian-blue-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950">
+              <span>Puntuación mínima VMS</span>
+              <span className="font-mono tabular-nums text-prussian-blue-700">
                 {minVmsScore} pts
               </span>
             </label>
@@ -175,20 +156,17 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
               step="1"
               value={minVmsScore}
               onChange={(e) => setMinVmsScore(parseFloat(e.target.value))}
-              className="w-full accent-blue-600 cursor-pointer"
+              className="w-full accent-prussian-blue-600 cursor-pointer"
             />
-            <span className="text-[10px] text-muted-foreground">
-              Corte del Viral Moment Score (0-100) para marcar un momento como candidato destacado (&ge;70 pts recomendado).
+            <span className="text-[11px] text-prussian-blue-700">
+              Puntaje mínimo (0–100) para destacar un momento como candidato a clip.
             </span>
           </div>
 
-          {/* Cooldown Seconds */}
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between">
-              <span>Cooldown Entre Clips</span>
-              <span className="font-mono text-blue-600 dark:text-blue-400 font-bold">
-                {cooldown}s
-              </span>
+          <div className="flex flex-col gap-2 rounded-xl bg-prussian-blue-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950">
+              <span>Espera entre clips</span>
+              <span className="font-mono tabular-nums text-prussian-blue-700">{cooldown} s</span>
             </label>
             <input
               type="range"
@@ -197,28 +175,23 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
               step="5"
               value={cooldown}
               onChange={(e) => setCooldown(parseInt(e.target.value, 10))}
-              className="w-full accent-blue-600 cursor-pointer"
+              className="w-full accent-prussian-blue-600 cursor-pointer"
             />
-            <span className="text-[10px] text-muted-foreground">
-              Tiempo mínimo de espera entre dos clips consecutivos para no fragmentar una misma jugada larga.
+            <span className="text-[11px] text-prussian-blue-700">
+              Pausa mínima para no partir una misma jugada larga en dos clips.
             </span>
           </div>
         </div>
       </div>
 
-      {/* Section 3: Clip Buffers and Automation */}
-      <div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
-          3. Sincronización Temporal de Clips y Automatización
-        </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
-          {/* Clip Duration */}
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between">
-              <span>Duración Nominal</span>
-              <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">
-                {clipDuration}s
-              </span>
+      {/* Section 3 */}
+      <div className="space-y-3">
+        <h3 className="text-xs font-semibold text-prussian-blue-950">Duración y automatización</h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          <div className="flex flex-col gap-2 rounded-xl bg-pearl-aqua-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950">
+              <span>Duración base</span>
+              <span className="font-mono tabular-nums text-pearl-aqua-700">{clipDuration} s</span>
             </label>
             <input
               type="range"
@@ -227,18 +200,17 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
               step="5"
               value={clipDuration}
               onChange={(e) => setClipDuration(parseInt(e.target.value, 10))}
-              className="w-full accent-emerald-600 cursor-pointer"
+              className="w-full accent-pearl-aqua-600 cursor-pointer"
             />
-            <span className="text-[10px] text-muted-foreground">
-              Duración base del fragmento generado (15s a 60s).
+            <span className="text-[11px] text-pearl-aqua-800">
+              Entre 15 y 60 segundos (máximo permitido en Twitch).
             </span>
           </div>
 
-          {/* Lead Time */}
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between">
-              <span>Lead (Previo al Clímax)</span>
-              <span className="font-mono font-bold">{leadSeconds}s</span>
+          <div className="flex flex-col gap-2 rounded-xl bg-pearl-aqua-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950">
+              <span>Antes del pico</span>
+              <span className="font-mono tabular-nums text-pearl-aqua-700">{leadSeconds} s</span>
             </label>
             <input
               type="number"
@@ -246,59 +218,63 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
               max="30"
               value={leadSeconds}
               onChange={(e) => setLeadSeconds(parseInt(e.target.value, 10) || 15)}
-              className="border rounded px-2 py-1 bg-background text-xs"
+              className="h-8 rounded-lg border border-pearl-aqua-200 bg-white px-2.5 text-xs tabular-nums text-prussian-blue-950"
             />
-            <span className="text-[10px] text-muted-foreground">
-              Segundos antes del clímax para captar la jugada completa.
+            <span className="text-[11px] text-pearl-aqua-800">
+              Margen previo para capturar el inicio de la jugada.
             </span>
           </div>
 
-          {/* Tail Time */}
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between">
-              <span>Tail (Post Clímax)</span>
-              <span className="font-mono font-bold">{tailSeconds}s</span>
+          <div className="flex flex-col gap-2 rounded-xl bg-pearl-aqua-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950">
+              <span>Después del pico</span>
+              <span className="font-mono tabular-nums text-pearl-aqua-700">{tailSeconds} s</span>
             </label>
             <input
               type="number"
               min="5"
-              max="30"
+              max="35"
               value={tailSeconds}
               onChange={(e) => setTailSeconds(parseInt(e.target.value, 10) || 20)}
-              className="border rounded px-2 py-1 bg-background text-xs"
+              className="h-8 rounded-lg border border-pearl-aqua-200 bg-white px-2.5 text-xs tabular-nums text-prussian-blue-950"
             />
-            <span className="text-[10px] text-muted-foreground">
-              Segundos posteriores para registrar la reacción del streamer.
+            <span className="text-[11px] text-pearl-aqua-800">
+              Margen posterior para incluir la reacción del streamer.
             </span>
           </div>
 
-          {/* Auto-generate switch */}
-          <div className="flex flex-col justify-between p-3 rounded-lg border bg-card/60">
-            <label className="font-semibold text-foreground flex items-center justify-between cursor-pointer">
-              <span>Auto-Generar Clips</span>
+          <div className="flex flex-col justify-between gap-2 rounded-xl bg-pearl-aqua-50 p-3.5">
+            <label className="flex items-center justify-between font-medium text-prussian-blue-950 cursor-pointer">
+              <span>Auto-generar clips</span>
               <input
                 type="checkbox"
                 checked={autoGen}
                 onChange={(e) => setAutoGen(e.target.checked)}
-                className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500 accent-purple-600 cursor-pointer"
+                className="h-4 w-4 accent-prussian-blue-900 cursor-pointer"
               />
             </label>
-            <span className="text-[10px] text-muted-foreground mt-1">
-              Dispara la creación automática de clips cuando un momento alcance el VMS mínimo.
+            <span className="text-[11px] text-pearl-aqua-800">
+              Crea el clip automáticamente al superar el VMS mínimo.
             </span>
           </div>
         </div>
       </div>
 
-      {/* Save Button */}
-      <div className="flex justify-end pt-2">
+      <div className="flex items-center justify-end gap-3 border-t border-dusty-grape-100 pt-4">
+        {savedSuccess && (
+          <span className="inline-flex items-center gap-1.5 text-xs text-pearl-aqua-700">
+            <Check className="h-3.5 w-3.5" />
+            Cambios guardados
+          </span>
+        )}
         <Button
           size="sm"
           onClick={handleSave}
           disabled={updateMutation.isPending}
-          className="text-xs h-8 px-4 bg-purple-600 hover:bg-purple-700 text-white font-medium"
+          className="h-9 rounded-xl bg-prussian-blue-900 px-4 text-xs font-medium text-white hover:bg-prussian-blue-800"
         >
-          {updateMutation.isPending ? "Guardando..." : "💾 Guardar Configuración del Motor"}
+          <Save className="h-3.5 w-3.5" />
+          {updateMutation.isPending ? "Guardando..." : "Guardar cambios"}
         </Button>
       </div>
     </div>
@@ -306,25 +282,28 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
 }
 
 export function SystemSettingsCard() {
-  const { data: settings, isPending } = useSystemSettings();
+  const { data: settings, isPending, isError } = useSystemSettings();
 
   return (
-    <Card className="w-full text-left">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-xl flex items-center gap-2">
-          <span>⚙️ Configuración del Motor y Detección</span>
-          <Badge variant="outline" className="text-purple-600 border-purple-500/30 text-xs">
-            Parámetros en Tiempo Real
-          </Badge>
+    <Card className="w-full rounded-2xl border-dusty-grape-100 bg-white">
+      <CardHeader className="border-b border-dusty-grape-100 pb-4">
+        <CardTitle className="text-base font-semibold text-prussian-blue-950">
+          Ajustes de detección
         </CardTitle>
-        <CardDescription>
-          Ajuste dinámico de sensibilidad Z-Score, filtros anti-spam, ráfagas de emociones y sincronización de clips.
+        <CardDescription className="text-xs text-dusty-grape-600">
+          Controla qué tan sensible es el detector y la duración predeterminada de cada clip.
         </CardDescription>
       </CardHeader>
 
-      <CardContent>
-        {isPending || !settings ? (
-          <div className="text-sm text-muted-foreground py-4 text-center">Cargando configuración...</div>
+      <CardContent className="pt-2">
+        {isError ? (
+          <div className="py-8 text-center text-sm text-thistle-700">
+            No se pudieron cargar los ajustes. Verifica que la base de datos y Redis estén activos.
+          </div>
+        ) : isPending || !settings ? (
+          <div className="py-8 text-center text-sm text-dusty-grape-500">
+            Cargando ajustes...
+          </div>
         ) : (
           <SettingsForm key={JSON.stringify(settings)} settings={settings} />
         )}

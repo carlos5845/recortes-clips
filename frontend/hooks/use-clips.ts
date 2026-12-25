@@ -37,12 +37,14 @@ export function useCreateClip() {
       customTitle?: string;
       leadSeconds?: number;
       tailSeconds?: number;
+      durationSeconds?: number;
       force?: boolean;
     }) =>
       createClipFromMoment(args.momentId, {
         customTitle: args.customTitle,
         leadSeconds: args.leadSeconds,
         tailSeconds: args.tailSeconds,
+        durationSeconds: args.durationSeconds,
         force: args.force,
       }),
     onSuccess: () => {

@@ -2,46 +2,22 @@
 
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import {
+  CheckCircle2,
+  Clapperboard,
+  SlidersHorizontal,
+  Star,
+  Tv,
+  Zap,
+} from "lucide-react";
 
 import { BenchmarkEvaluationCard } from "@/components/benchmark-evaluation-card";
-import { ChatMonitorCard } from "@/components/chat-monitor-card";
-import { ClipsLibraryCard } from "@/components/clips-library-card";
-import { DashboardKpisCard } from "@/components/dashboard-kpis-card";
-import { DetectedMomentsCard } from "@/components/detected-moments-card";
-import { HealthStatusCard } from "@/components/health-status-card";
-import { MetricsChartCard } from "@/components/metrics-chart-card";
+import { StudioWorkspace } from "@/components/studio-workspace";
 import { SystemSettingsCard } from "@/components/system-settings-card";
-import { TwitchConnectCard } from "@/components/twitch-connect-card";
-import { useChannels, useChannelStream } from "@/hooks/use-twitch";
+import { useDashboardSummary } from "@/hooks/use-dashboard";
+import { useChannels } from "@/hooks/use-twitch";
 
-function ChannelPillStatus({ channelId, isSelected }: { channelId: string; isSelected: boolean }) {
-  const { data: stream } = useChannelStream(channelId);
-
-  if (stream?.is_live) {
-    return (
-      <span
-        className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded ${
-          isSelected
-            ? "bg-red-500 text-white animate-pulse"
-            : "bg-red-500/10 text-red-600 dark:text-red-400"
-        }`}
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
-        {stream.viewer_count.toLocaleString()}
-      </span>
-    );
-  }
-
-  return (
-    <span
-      className={`text-[10px] px-1.5 py-0.5 rounded ${
-        isSelected ? "text-white/70" : "text-muted-foreground"
-      }`}
-    >
-      Offline
-    </span>
-  );
-}
+type WorkspaceTab = "studio" | "settings";
 
 function OAuthFeedbackBanner() {
   const searchParams = useSearchParams();
@@ -51,16 +27,19 @@ function OAuthFeedbackBanner() {
 
   if (connected) {
     return (
-      <div className="w-full max-w-6xl p-3 bg-green-50 border border-green-200 text-green-800 dark:bg-green-950/40 dark:border-green-800 dark:text-green-300 rounded-lg text-sm font-medium text-center">
-        🎉 ¡Canal <strong>@{channel}</strong> conectado con éxito! Ingesta y motor de análisis activos.
+      <div className="flex items-center justify-center gap-2 rounded-2xl border border-pearl-aqua-200 bg-pearl-aqua-50 px-4 py-2.5 text-sm text-pearl-aqua-900">
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-pearl-aqua-600" />
+        <span>
+          Canal <strong>@{channel}</strong> conectado. La captura y el análisis están activos.
+        </span>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="w-full max-w-6xl p-3 bg-red-50 border border-red-200 text-red-800 dark:bg-red-950/40 dark:border-red-800 dark:text-red-300 rounded-lg text-sm font-medium text-center">
-        ⚠️ Error al autorizar con Twitch: {error}
+      <div className="rounded-2xl border border-thistle-200 bg-thistle-50 px-4 py-2.5 text-center text-sm text-thistle-800">
+        No se pudo completar la conexión con Twitch: {error}
       </div>
     );
   }
@@ -70,7 +49,9 @@ function OAuthFeedbackBanner() {
 
 export default function Home() {
   const { data: channels } = useChannels();
+  const { data: summary, isPending: summaryPending } = useDashboardSummary();
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("studio");
 
   const activeChannelId =
     selectedChannelId && channels?.some((c) => c.id === selectedChannelId)
@@ -79,102 +60,127 @@ export default function Home() {
         ? channels[0].id
         : null;
 
+  const activeChannel = channels?.find((c) => c.id === activeChannelId) ?? null;
+
+  const statPills = [
+    {
+      label: "Momentos detectados",
+      value: summaryPending ? "—" : summary?.detected_moments ?? 0,
+      Icon: Zap,
+      well: "bg-dusty-grape-50 text-dusty-grape-600",
+    },
+    {
+      label: "Clips generados",
+      value: summaryPending ? "—" : summary?.generated_clips ?? 0,
+      Icon: Clapperboard,
+      well: "bg-pearl-aqua-50 text-pearl-aqua-700",
+    },
+    {
+      label: "VMS medio",
+      value:
+        summaryPending
+          ? "—"
+          : summary && summary.average_vms > 0
+            ? `${summary.average_vms.toFixed(1)}`
+            : "—",
+      Icon: Star,
+      well: "bg-prussian-blue-50 text-prussian-blue-600",
+    },
+  ];
+
   return (
-    <div className="flex min-h-screen flex-col items-center p-6 sm:p-12 bg-zinc-50 dark:bg-zinc-950">
-      <main className="flex flex-col items-center max-w-6xl w-full gap-8">
-        <div className="space-y-3 text-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300">
-            Multi-Stream Live AI · Detección y Clips en Vivo
+    <div className="flex min-h-screen flex-col bg-dusty-grape-50 text-prussian-blue-950">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8">
+        {/* Top Header Row — matches reference screenshot */}
+        <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-prussian-blue-950">
+                Recortes Live
+              </h1>
+              <nav
+                aria-label="Vistas principales"
+                className="inline-flex items-center rounded-xl border border-dusty-grape-100 bg-white p-0.5 shadow-[0_1px_2px_rgba(15,12,23,0.03)]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("studio")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                    activeTab === "studio"
+                      ? "bg-prussian-blue-900 text-white"
+                      : "text-dusty-grape-600 hover:text-prussian-blue-950"
+                  }`}
+                >
+                  <Tv className="h-3.5 w-3.5" />
+                  Estudio
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("settings")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                    activeTab === "settings"
+                      ? "bg-prussian-blue-900 text-white"
+                      : "text-dusty-grape-600 hover:text-prussian-blue-950"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Ajustes y pruebas
+                </button>
+              </nav>
+            </div>
+            <p className="text-sm text-dusty-grape-600">
+              {activeChannel
+                ? `Analizando @${activeChannel.broadcaster_login} · ${summary?.total_messages?.toLocaleString() ?? 0} mensajes procesados`
+                : `${summary?.connected_channels ?? 0} canales conectados · Selecciona un canal para empezar`}
+            </p>
           </div>
-          <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl text-zinc-900 dark:text-zinc-50">
-            Twitch Clips AI
-          </h1>
-          <p className="text-zinc-600 dark:text-zinc-400 text-base sm:text-lg max-w-2xl mx-auto">
-            Plataforma inteligente de detección y generación automática de clips mediante análisis de frecuencia, emociones, algoritmo VMS y sincronización temporal de vídeo.
-          </p>
-        </div>
+
+          {/* 3 Compact White KPI Stat Pills (matches reference top-right cards) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
+            {statPills.map(({ label, value, Icon, well }) => (
+              <div
+                key={label}
+                className="flex items-center gap-3 rounded-2xl border border-dusty-grape-100 bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,12,23,0.03)] min-w-[178px]"
+              >
+                <span
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${well}`}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <span className="block truncate text-xs text-dusty-grape-500">{label}</span>
+                  <span className="block text-xl font-bold tracking-tight text-prussian-blue-950 tabular-nums">
+                    {value}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </header>
 
         <Suspense fallback={null}>
           <OAuthFeedbackBanner />
         </Suspense>
 
-        {/* Global Platform KPIs */}
-        <DashboardKpisCard />
-
-        {/* Streamer Switcher Bar */}
-        {channels && channels.length > 0 && (
-          <div className="w-full flex flex-col gap-2 p-3 bg-card border rounded-xl shadow-sm">
-            <div className="flex items-center justify-between flex-wrap gap-1">
-              <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                <span>🎯 Streamer Seleccionado en el Dashboard:</span>
-                <span className="text-purple-600 font-semibold text-xs">
-                  @{channels.find((c) => c.id === activeChannelId)?.broadcaster_login ?? "..."}
-                </span>
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                Haz clic en cualquier canal para ver su chat en vivo, métricas y clips:
-              </span>
-            </div>
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-1">
-              {channels.map((chan) => {
-                const isSelected = chan.id === activeChannelId;
-                return (
-                  <button
-                    key={chan.id}
-                    type="button"
-                    onClick={() => setSelectedChannelId(chan.id)}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer ${
-                      isSelected
-                        ? "bg-purple-600 text-white shadow-md ring-2 ring-purple-400/80 scale-[1.02]"
-                        : "bg-muted/70 hover:bg-muted text-foreground border border-border/70"
-                    }`}
-                  >
-                    <span>@{chan.broadcaster_login}</span>
-                    <ChannelPillStatus channelId={chan.id} isSelected={isSelected} />
-                  </button>
-                );
-              })}
-            </div>
+        {activeTab === "studio" ? (
+          <StudioWorkspace
+            activeChannelId={activeChannelId}
+            onSelectChannel={setSelectedChannelId}
+          />
+        ) : (
+          <div className="flex flex-col gap-5 w-full">
+            <SystemSettingsCard />
+            <BenchmarkEvaluationCard />
           </div>
         )}
+      </div>
 
-        {/* Benchmark & Ground-Truth Validation (Fase 8) */}
-        <BenchmarkEvaluationCard />
-
-        {/* Dashboard Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 w-full items-start">
-          <div className="lg:col-span-1 flex flex-col gap-6">
-            <TwitchConnectCard />
-            <HealthStatusCard />
-          </div>
-
-          <div className="lg:col-span-2 flex flex-col gap-6">
-            <ClipsLibraryCard
-              activeChannelId={activeChannelId}
-              onSelectChannel={setSelectedChannelId}
-            />
-            <DetectedMomentsCard
-              activeChannelId={activeChannelId}
-              onSelectChannel={setSelectedChannelId}
-            />
-            <MetricsChartCard
-              activeChannelId={activeChannelId}
-              onSelectChannel={setSelectedChannelId}
-            />
-            <ChatMonitorCard
-              activeChannelId={activeChannelId}
-              onSelectChannel={setSelectedChannelId}
-            />
-          </div>
+      <footer className="py-4">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 text-xs text-dusty-grape-500 sm:px-6 lg:px-8">
+          <span>Recortes Live · Detección de momentos y clips de Twitch</span>
+          <span>Máximo oficial de Twitch: 60 segundos por clip</span>
         </div>
-
-        {/* System Settings & Thresholds */}
-        <SystemSettingsCard />
-
-        <footer className="text-xs text-zinc-500 dark:text-zinc-500 pt-6 text-center">
-          Twitch Clips AI · Sistema Multi-Stream Activo · Captura en Tiempo Real IRC & EventSub.
-        </footer>
-      </main>
+      </footer>
     </div>
   );
 }

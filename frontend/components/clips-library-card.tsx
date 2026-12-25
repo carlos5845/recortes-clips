@@ -1,8 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import {
+  CheckCircle2,
+  Clock,
+  Download,
+  ExternalLink,
+  Lock,
+  Pencil,
+  Play,
+  RefreshCw,
+  Trash2,
+  Zap,
+} from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -12,6 +22,7 @@ import {
   useRefreshClipStatus,
 } from "@/hooks/use-clips";
 import { useChannels } from "@/hooks/use-twitch";
+import { API_URL } from "@/services/api";
 import type { Clip } from "@/types/clips";
 
 function ClipCardItem({
@@ -45,166 +56,173 @@ function ClipCardItem({
   const isRestricted = clip.status === "restricted";
 
   return (
-    <div className="flex flex-col gap-2.5 p-3 rounded-lg border bg-card/60 hover:bg-accent/40 transition-colors">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {clip.vms_score != null && (
-            <Badge
-              variant="outline"
-              className="font-semibold text-xs border-purple-500/30 text-purple-700 dark:text-purple-300 bg-purple-500/10"
-            >
-              VMS {clip.vms_score.toFixed(1)}
-            </Badge>
-          )}
-          <Badge variant="secondary" className="text-[11px]">
-            ⏱️ {clip.duration_seconds}s
-          </Badge>
-          <Badge
-            variant="outline"
-            className={`text-[10px] font-medium ${
-              clip.status === "completed"
-                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                : isProcessing
-                ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 animate-pulse"
-                : isRestricted
-                ? "bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/30"
-                : "bg-destructive/10 text-destructive border-destructive/30"
-            }`}
-          >
-            {clip.status === "completed"
-              ? "✅ Listo en Twitch"
-              : isProcessing
-              ? "⏳ Codificando en Twitch..."
-              : isRestricted
-              ? "🔒 Restringido por Streamer"
-              : `❌ ${clip.status}`}
-          </Badge>
-        </div>
-        <span className="text-xs text-muted-foreground font-mono">
-          VOD @ {timeFormatted} · {createdDate}
-        </span>
-      </div>
-
-      <div className="flex gap-3 items-start">
-        {clip.thumbnail_url && (
+    <article className="flex flex-col overflow-hidden rounded-lg border border-border bg-muted/25 transition-colors hover:bg-muted/45">
+      {/* Thumbnail preview */}
+      <div className="relative aspect-video w-full bg-[#0b0c0e] overflow-hidden border-b border-border/70">
+        {clip.thumbnail_url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={clip.thumbnail_url}
             alt={clip.title}
-            className="w-24 h-14 object-cover rounded border border-border/50 shrink-0 bg-muted"
+            className="h-full w-full object-cover"
             loading="lazy"
           />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground">
+            Sin vista previa
+          </div>
         )}
-        <div className="flex-1 min-w-0">
-          <div className="text-sm font-semibold text-foreground line-clamp-1">{clip.title}</div>
-          {isProcessing && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
-              Twitch está transcodificando el video (10-20s). Si abres el link antes, Twitch muestra &quot;contenido no disponible&quot;.
-            </p>
+
+        <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
+          <span className="rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] font-medium text-white tabular-nums backdrop-blur-sm">
+            {clip.duration_seconds} s
+          </span>
+          {clip.vms_score != null && (
+            <span className="rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] text-white/90 tabular-nums backdrop-blur-sm">
+              VMS {clip.vms_score.toFixed(1)}
+            </span>
           )}
-          {isRestricted && (
-            <p className="text-[11px] text-purple-600 dark:text-purple-300 mt-1">
-              {clip.error_message || "Este streamer requiere que seas seguidor/suscriptor para clipear vía API."}
-            </p>
-          )}
-          {clip.error_message && !isProcessing && !isRestricted && (
-            <p className="text-[11px] text-muted-foreground mt-1 line-clamp-1">
-              {clip.error_message}
-            </p>
+        </div>
+
+        <div className="absolute top-2 right-2">
+          {clip.status === "completed" ? (
+            <span className="inline-flex items-center gap-1 rounded bg-black/80 px-2 py-0.5 text-[11px] font-medium text-[#7ee2a8] backdrop-blur-sm">
+              <CheckCircle2 className="h-3 w-3" />
+              Listo
+            </span>
+          ) : isProcessing ? (
+            <span className="inline-flex items-center gap-1 rounded bg-black/80 px-2 py-0.5 text-[11px] font-medium text-[#f2c45a] backdrop-blur-sm">
+              <Clock className="h-3 w-3" />
+              Codificando
+            </span>
+          ) : isRestricted ? (
+            <span className="inline-flex items-center gap-1 rounded bg-black/80 px-2 py-0.5 text-[11px] font-medium text-[#ff8589] backdrop-blur-sm">
+              <Lock className="h-3 w-3" />
+              Restringido
+            </span>
+          ) : (
+            <span className="rounded bg-black/80 px-2 py-0.5 text-[11px] font-medium text-[#ff8589] backdrop-blur-sm">
+              {clip.status}
+            </span>
           )}
         </div>
       </div>
 
-      <div className="text-xs text-muted-foreground flex items-center justify-between pt-2 border-t border-border/40">
-        <span className="truncate max-w-[180px] font-mono text-[11px] text-muted-foreground">
-          {clip.url}
-        </span>
+      {/* Content */}
+      <div className="flex flex-1 flex-col gap-2.5 p-3.5">
+        <div className="space-y-1">
+          <h3 className="text-sm font-medium text-foreground line-clamp-1">{clip.title}</h3>
+          <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+            VOD {timeFormatted} · {createdDate}
+          </p>
+        </div>
 
-        <div className="flex items-center gap-1.5">
-          {isProcessing ? (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={isRefreshing}
-                className="h-7 text-xs border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10"
-                onClick={() => onRefresh(clip.id, channelId)}
-              >
-                {isRefreshing ? "Comprobando..." : "🔄 Comprobar"}
-              </Button>
-              {clip.embed_url && (
-                <a
-                  href={clip.embed_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2 bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors"
+        {isProcessing && (
+          <p className="text-xs text-[#f2c45a]">
+            Twitch está codificando el video (10–20 s). Pulsa Comprobar antes de abrirlo.
+          </p>
+        )}
+        {isRestricted && (
+          <p className="text-xs text-muted-foreground">
+            {clip.error_message ||
+              "Este canal exige ser seguidor o suscriptor para crear clips por API."}
+          </p>
+        )}
+        {clip.error_message && !isProcessing && !isRestricted && (
+          <p className="text-xs text-muted-foreground line-clamp-1">{clip.error_message}</p>
+        )}
+
+        {/* Actions */}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/70">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isProcessing ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isRefreshing}
+                  className="h-7 text-xs"
+                  onClick={() => onRefresh(clip.id, channelId)}
                 >
-                  ✏️ Editor
-                </a>
-              )}
-            </>
-          ) : isRestricted ? (
-            <a
-              href={clip.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2.5 bg-purple-600 text-white hover:bg-purple-700 transition-colors gap-1"
-              title="Abrir canal en Twitch para recortar manualmente con Alt+X"
-            >
-              <span>📺</span>
-              <span>Abrir Stream (Alt+X)</span>
-            </a>
-          ) : (
-            <>
+                  <RefreshCw className={`h-3 w-3 ${isRefreshing ? "animate-spin" : ""}`} />
+                  {isRefreshing ? "Comprobando..." : "Comprobar"}
+                </Button>
+                {clip.embed_url && (
+                  <a
+                    href={clip.embed_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-7 items-center gap-1 rounded-md bg-secondary px-2.5 text-xs font-medium text-secondary-foreground hover:bg-accent transition-colors"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Editar
+                  </a>
+                )}
+              </>
+            ) : isRestricted ? (
               <a
                 href={clip.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2.5 bg-primary text-primary-foreground hover:bg-primary/90 transition-colors gap-1"
+                className="inline-flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+                title="Abrir el stream en Twitch y recortar con Alt+X"
               >
-                <span>▶️</span>
-                <span>Ver Clip</span>
+                <ExternalLink className="h-3 w-3" />
+                Abrir stream
               </a>
-              {clip.clip_type !== "twitch_api_simulated" && (
+            ) : (
+              <>
                 <a
-                  href={`http://localhost:8000/api/v1/clips/${clip.id}/download`}
-                  download={`${clip.title}.mp4`}
+                  href={clip.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2.5 bg-emerald-600 text-white hover:bg-emerald-700 transition-colors gap-1 shadow-sm"
-                  title="Descargar archivo MP4 en máxima calidad"
+                  className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
                 >
-                  <span>⬇️</span>
-                  <span>Descargar MP4</span>
+                  <Play className="h-3 w-3 fill-current" />
+                  Ver clip
                 </a>
-              )}
-              {clip.embed_url && clip.embed_url !== clip.url && (
-                <a
-                  href={clip.embed_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Abrir editor de Twitch"
-                  className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2 bg-muted text-muted-foreground hover:bg-accent transition-colors"
-                >
-                  ✏️
-                </a>
-              )}
-            </>
-          )}
+                {clip.clip_type !== "twitch_api_simulated" && (
+                  <a
+                    href={`${API_URL}/api/v1/clips/${clip.id}/download`}
+                    download={`${clip.title}.mp4`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-7 items-center gap-1 rounded-md bg-signal-ready px-2.5 text-xs font-medium text-white hover:bg-signal-ready/90 transition-colors"
+                    title="Descargar archivo MP4 en máxima calidad"
+                  >
+                    <Download className="h-3 w-3" />
+                    Descargar MP4
+                  </a>
+                )}
+                {clip.embed_url && clip.embed_url !== clip.url && (
+                  <a
+                    href={clip.embed_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Abrir editor de Twitch"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-secondary text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </a>
+                )}
+              </>
+            )}
+          </div>
 
           <Button
-            size="sm"
+            size="icon-sm"
             variant="ghost"
             disabled={isDeleting}
-            className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10"
+            className="h-7 w-7 text-muted-foreground hover:text-signal-live hover:bg-signal-live/10"
             onClick={() => onDelete(clip.id, channelId)}
             title="Eliminar clip"
+            aria-label="Eliminar clip"
           >
-            🗑️
+            <Trash2 className="h-3.5 w-3.5" />
           </Button>
         </div>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -216,21 +234,16 @@ export function ClipsLibraryCard({
   onSelectChannel?: (id: string) => void;
 } = {}) {
   const { data: channels } = useChannels();
-  const [internalChannelId, setInternalChannelId] = useState<string | null>(null);
-
   const activeChannelId =
     propActiveChannelId !== undefined && propActiveChannelId !== null
       ? propActiveChannelId
-      : internalChannelId || (channels && channels.length > 0 ? channels[0].id : null);
+      : channels && channels.length > 0
+        ? channels[0].id
+        : null;
 
-  const handleSelect = (id: string) => {
-    setInternalChannelId(id);
-    if (onSelectChannel) {
-      onSelectChannel(id);
-    }
-  };
+  void onSelectChannel;
 
-  const { data: clips, isPending: loadingClips } = useChannelClips(activeChannelId);
+  const { data: clips, isLoading: loadingClips } = useChannelClips(activeChannelId);
   const autoGenMutation = useAutoGenerateClips();
   const deleteMutation = useDeleteClip();
   const refreshMutation = useRefreshClipStatus();
@@ -250,70 +263,53 @@ export function ClipsLibraryCard({
 
   return (
     <Card className="w-full">
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
-        <div>
-          <CardTitle className="text-xl flex items-center gap-2">
-            <span>🎬 Biblioteca de Clips Generados</span>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-border pb-4">
+        <div className="space-y-1">
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <span>Biblioteca de clips</span>
             {clips && clips.length > 0 && (
-              <Badge variant="secondary" className="font-mono text-xs">
+              <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground tabular-nums">
                 {clips.length}
-              </Badge>
+              </span>
             )}
           </CardTitle>
-          <CardDescription>
-            Sincronización temporal con el VOD, compensación de latencia y recortes verificados en Twitch (Fase 6)
+          <CardDescription className="text-xs">
+            Clips creados en Twitch y listos para reproducir o descargar en MP4.
           </CardDescription>
         </div>
 
-        <div className="flex items-center gap-2">
-          {channels && channels.length > 1 && (
-            <select
-              aria-label="Seleccionar canal"
-              value={activeChannelId ?? ""}
-              onChange={(e) => handleSelect(e.target.value)}
-              className="text-xs bg-background border border-input rounded-md px-2 py-1"
-            >
-              {channels.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.broadcaster_name}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <Button
-            size="sm"
-            onClick={handleAutoGen}
-            disabled={!activeChannelId || autoGenMutation.isPending}
-            className="text-xs bg-purple-600 hover:bg-purple-700 text-white"
-          >
-            {autoGenMutation.isPending ? "Generando..." : "⚡ Auto-Generar (VMS ≥ 70)"}
-          </Button>
-        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={handleAutoGen}
+          disabled={!activeChannelId || autoGenMutation.isPending}
+          className="h-8 text-xs shrink-0"
+        >
+          <Zap className="h-3.5 w-3.5" />
+          {autoGenMutation.isPending ? "Generando..." : "Auto-generar (VMS ≥ 70)"}
+        </Button>
       </CardHeader>
 
-      <CardContent className="space-y-3">
-        <div className="rounded-md border border-purple-500/20 bg-purple-500/5 px-3 py-2 text-xs text-muted-foreground flex items-center gap-2">
-          <span className="text-sm">💡</span>
-          <span>
-            <strong>Nota sobre Twitch:</strong> Los servidores de Twitch tardan <strong>10 a 20 segundos</strong> en codificar el fragmento del stream. Si haces clic en &quot;Ver Clip&quot; antes de que termine, Twitch mostrará el mensaje &quot;Este contenido ya no está disponible&quot;. Si un clip está codificando, usa <strong>🔄 Comprobar</strong>.
-          </span>
-        </div>
+      <CardContent className="space-y-3 pt-1">
+        <p className="text-xs text-muted-foreground">
+          Twitch tarda entre 10 y 20 segundos en codificar cada clip. Si aparece como codificando, pulsa{" "}
+          <strong className="text-foreground">Comprobar</strong> antes de abrir el enlace.
+        </p>
 
         {loadingClips ? (
-          <div className="text-center py-8 text-sm text-muted-foreground">
+          <div className="py-10 text-center text-sm text-muted-foreground">
             Cargando clips del canal...
           </div>
         ) : !clips || clips.length === 0 ? (
-          <div className="text-center py-8 text-sm text-muted-foreground border border-dashed rounded-lg">
-            No se han generado clips para este canal aún.
-            <div className="mt-2 text-xs">
-              Haz clic en <strong>Crear Clip</strong> sobre cualquiera de los momentos detectados o usa{" "}
-              <strong>Auto-Generar</strong>.
-            </div>
+          <div className="rounded-lg border border-dashed border-border px-6 py-10 text-center space-y-1.5">
+            <p className="text-sm font-medium text-foreground">No hay clips en este canal</p>
+            <p className="text-xs text-muted-foreground">
+              Crea un clip desde <strong className="text-foreground">Momentos detectados</strong> o usa{" "}
+              <strong className="text-foreground">Auto-generar</strong>.
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[540px] overflow-y-auto pr-1">
             {clips.map((clip) => (
               <ClipCardItem
                 key={clip.id}

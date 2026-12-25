@@ -31,8 +31,9 @@ class ClipResponse(BaseModel):
 
 class CreateClipRequest(BaseModel):
     custom_title: str | None = None
-    lead_seconds: int = 15
-    tail_seconds: int = 20
+    lead_seconds: int = 25
+    tail_seconds: int = 35
+    duration_seconds: int | None = None
     force: bool = False
 
 
